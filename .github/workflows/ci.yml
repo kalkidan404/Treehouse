@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate --schema=server/prisma/schema.prisma
+
+      - name: Run verification checks (brand, secrets, API auth)
+        run: npm run verify
+
+      - name: Run client tests
+        run: npm test --workspace=client
+
+      - name: Run server unit tests
+        run: npm run test --workspace=server
+
+      - name: Build all workspaces
+        run: npm run build

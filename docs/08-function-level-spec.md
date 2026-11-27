@@ -67,6 +67,12 @@ Previous: [7. Folder & File Structure] · Next: proceed to → [9. Test Plan]
 - **Edge cases:** deleted or suspended users → 404; users in a block with the viewer (either direction) → 404; location omitted when `locationVisibility = HIDDEN` or unset; `counts.friends` and `viewer.*` only for logged-in viewers; `viewer.canMessage` is true only when a friendship or an accepted request exists and no block; `viewer.conversationId` only if that conversation exists; `isMe` true for self (location always shown to self).
 - **Test file:** `tests/services/user.service.test.ts`
 
+### listReaders — `src/services/user.service.ts`
+- **Signature:** `listReaders(options: { q?; genre?; country?; cursor?; limit? }, viewerId?: string | null): Promise<{ items: UserPublicDTO[]; nextCursor: string | null }>`
+- **Purpose:** Browse public readers and search by username/display name, genre, or public country.
+- **Edge cases:** guests may browse without authentication; only `ACTIVE` users are returned; location filters match only `locationVisibility = PUBLIC`; hidden locations are serialized as `city: null` and `country: null`; responses contain only public profile fields and never email or authentication data; authenticated viewers do not see themselves or users blocked in either direction and receive batched friendship state for each reader; page size defaults to 24 and is capped at 50; malformed cursors and non-integer page sizes return 400; stable keyset pagination orders by `(createdAt desc, id desc)` and fetches `limit + 1`; search and cursor predicates are combined with AND.
+- **Test file:** `tests/user.discovery.service.test.ts`
+
 ### updateProfile — `src/services/user.service.ts`
 - **Signature:** `updateProfile(userId: string, input: { displayName?; bio?; city?; country?; locationVisibility?; interestIds?: number[]; currentlyReading?: { title; author } | null }): Promise<UserPrivate>`
 - **Purpose:** partial update of own profile (username is not editable in MVP).
@@ -143,13 +149,13 @@ Previous: [7. Folder & File Structure] · Next: proceed to → [9. Test Plan]
 - **Edge cases:** the method is checked with `listingMethodFor(input.method)` against the listing's methods; one pending per `(listing, requester)` enforced by the partial unique index (`P2002` → `DUPLICATE_PENDING`); a new request after `REJECTED`/`CANCELLED` is allowed while the listing is `AVAILABLE`; note trimmed, empty → null, ≤ 300.
 - **Test file:** `tests/services/request.service.test.ts`
 
-### decideRequest — `src/services/request.service.ts`
-- **Signature:** `decideRequest(userId: string, requestId: string, decision: 'ACCEPT' | 'REJECT'): Promise<BookRequestDTO>`
+### acceptBookRequest / rejectBookRequest — `src/services/request.service.ts`
+- **Signatures:** `acceptBookRequest(requestId: string, ownerId: string): Promise<{ request: BookRequestDTO; conversationId: string }>` · `rejectBookRequest(requestId: string, ownerId: string): Promise<BookRequestDTO>`
 - **Purpose:** owner's decision.
 - **Throws:** `404` (not the request's owner) · `409 NOT_PENDING` · `403 BLOCKED`.
-- **Side effects:** lock request → set status and `respondedAt` → on `ACCEPT` call `ensurePrivateConversation(tx, ownerId, requesterId)` → notify requester (`BOOK_REQUEST_ACCEPTED` / `BOOK_REQUEST_REJECTED`). After commit, join both users' sockets to the conversation room.
+- **Side effects:** lock request and re-check status inside one transaction. On accept, set status, create or reuse the private conversation through `getOrCreatePrivateConversationInTransaction(tx, ctx, ownerId, requesterId)`, and notify requester (`BOOK_REQUEST_ACCEPTED`); all three changes commit or roll back together. On reject, update and notify without creating a conversation. Join both users' sockets after commit.
 - **Edge cases:** the listing may be `UNAVAILABLE` or even soft-deleted-after-request is impossible (deletion cancels pending); **availability is never changed**; accepting two requests on the same listing is allowed; the response includes `conversationId` only for `ACCEPTED`.
-- **Test file:** `tests/services/request.service.test.ts`
+- **Test file:** `tests/request.acceptance.conversation.test.ts`
 
 ### cancelRequest — `src/services/request.service.ts`
 - **Signature:** `cancelRequest(userId: string, requestId: string): Promise<BookRequestDTO>`
@@ -168,48 +174,53 @@ Previous: [7. Folder & File Structure] · Next: proceed to → [9. Test Plan]
 - **Signature:** `sendFriendRequest(senderId: string, recipientId: string): Promise<{ request: FriendRequestDTO; outcome: 'REQUESTED' | 'FRIENDS' }>`
 - **Purpose:** invite someone, or complete a reciprocal request.
 - **Throws:** `400` self · `404` recipient missing/not active · `403 BLOCKED` · `409 ALREADY_FRIENDS` · `409 DUPLICATE_PENDING`.
-- **Side effects:** one transaction. If the recipient already has a pending request to the sender → that request is set `ACCEPTED`, a `Friendship` row is created (IDs sorted), the private conversation is ensured, and the original sender is notified (`FRIEND_REQUEST_ACCEPTED`) → `outcome: 'FRIENDS'`. Otherwise insert `PENDING` and notify the recipient (`FRIEND_REQUEST_RECEIVED`) → `outcome: 'REQUESTED'`.
+- **Side effects:** one transaction. If the recipient already has a pending request to the sender → that request is set `ACCEPTED`, a `Friendship` row is created (IDs sorted), the private conversation is created or reused, and the original sender is notified (`FRIEND_REQUEST_ACCEPTED`) → `outcome: 'FRIENDS'`. Otherwise insert `PENDING` and notify the recipient (`FRIEND_REQUEST_RECEIVED`) → `outcome: 'REQUESTED'`.
 - **Edge cases:** two people sending at the same moment — the unordered-pair unique index lets one insert win; the loser catches `P2002`, re-reads, and takes the reciprocal-accept path (retry once); never produces two requests or two friendships.
 - **Test file:** `tests/services/friendship.service.test.ts` and `tests/concurrency/friendship.test.ts`
 
-### respondToFriendRequest — `src/services/friendship.service.ts`
-- **Signature:** `respondToFriendRequest(userId: string, requestId: string, action: 'ACCEPT' | 'REJECT' | 'CANCEL'): Promise<FriendRequestDTO>`
+### acceptFriendRequest / rejectFriendRequest / cancelFriendRequest — `src/services/friendship.service.ts`
 - **Throws:** `404` (accept/reject: not the recipient; cancel: not the sender) · `409 NOT_PENDING`.
-- **Side effects:** `ACCEPT`: set status, create `Friendship` (ignore `P2002` if it already exists), ensure private conversation, notify sender. `REJECT`: set status, notify sender (`FRIEND_REQUEST_REJECTED`). `CANCEL`: set status, no notification.
-- **Test file:** `tests/services/friendship.service.test.ts`
+- **Side effects:** `ACCEPT`: lock the user pair and request; set status, create `Friendship`, create or reuse the private conversation through `getOrCreatePrivateConversationInTransaction`, and notify sender in one transaction. `REJECT`: set status and notify sender (`FRIEND_REQUEST_REJECTED`) without creating a conversation. `CANCEL`: set status without creating a conversation.
+- **Test files:** `tests/friendship.service.test.ts`, `tests/request.acceptance.conversation.test.ts`
 
 ## Conversations and messages
 
 ### getOrCreatePrivateConversation — `src/services/conversation.service.ts`
-- **Signature:** `getOrCreatePrivateConversation(userId: string, otherId: string): Promise<ConversationSummary>`
+- **Signature:** `getOrCreatePrivateConversation(userAId: string, userBId: string): Promise<ConversationSummaryDTO>`
 - **Purpose:** open the one private conversation for a pair.
-- **Throws:** `400` self · `404` other missing/not active · `403 BLOCKED` · `403 NOT_ELIGIBLE`.
-- **Edge cases:** eligible only if a `Friendship` exists **or** a `BookRequest` with status `ACCEPTED` exists between them in either direction; `pairKey = sortedIds.join(':')`; creation uses `INSERT … ON CONFLICT ("pairKey") DO NOTHING` then selects, so simultaneous calls return the same row; both `ConversationMember` rows are ensured with `leftAt = null` (existing rows untouched); once created, access persists (A-09).
-- **Test file:** `tests/services/conversation.service.test.ts`
+- **Throws:** `400 SELF_CONVERSATION` · `403 BLOCKED` · `403 NOT_ELIGIBLE` · `500 CONVERSATION_INTEGRITY_ERROR`.
+- **Edge cases:** eligibility is checked for each open attempt and requires a `Friendship` or an `ACCEPTED` `BookRequest` between the pair; `pairKey = sortedIds.join(':')`; the unique `pairKey` constraint selects the concurrent winner and a retry reuses it; a created or reused private conversation must have exactly the requested two distinct members; existing left memberships are reactivated.
+- **Test files:** `tests/conversation.service.test.ts`, `tests/conversation.policy.test.ts`
 
-### ensurePrivateConversation — `src/services/conversation.service.ts`
-- **Signature:** `ensurePrivateConversation(tx: Tx, userA: string, userB: string): Promise<Conversation>`
-- **Purpose:** same as above **without** the eligibility check; only called by `decideRequest` and the friendship functions inside the transaction that just created the qualifying relationship. Never exposed through a route.
-- **Test file:** `tests/services/conversation.service.test.ts`
+### getOrCreatePrivateConversationInTransaction — `src/services/conversation.service.ts`
+- **Signature:** `getOrCreatePrivateConversationInTransaction(tx: Tx, ctx: TxContext, userA: string, userB: string): Promise<ConversationSummaryDTO>`
+- **Purpose:** transaction-scoped form of the private conversation get-or-create operation, used by request and friendship acceptance.
+- **Edge cases:** eligibility and block checks use the supplied transaction, so the accepted relationship is visible before commit; canonical pair keys and exact two-member integrity checks match the route-level operation; a pair-key uniqueness collision aborts the transaction and the caller retries the whole operation once, preserving atomicity. Socket rooms are joined only after commit.
+- **Test files:** `tests/conversation.service.test.ts`, `tests/friendship.service.test.ts`, `tests/request.acceptance.conversation.test.ts`
 
-### sendMessage — `src/services/message.service.ts`
-- **Signature:** `sendMessage(userId: string, conversationId: string, body: string): Promise<Message>`
-- **Throws:** `404` (not an **active** member) · `403 BLOCKED` · `403 FORBIDDEN` (other participant deleted: read-only) · `400` empty or over 2000 characters after trim.
-- **Side effects:** one transaction: insert message; set the sender's `lastReadAt = createdAt`; for every other active member call `notify` with type `MESSAGE` — deduplicated by the partial unique index (`INSERT … ON CONFLICT … DO NOTHING` via `$executeRaw`), so only the first unread message in a conversation creates a notification. After commit: emit `message:new` to `conv:{id}` and `notification:new` only for notifications actually created.
-- **Edge cases:** strip null bytes; membership is re-checked at emit time; the sender never gets a notification; a former member can never send.
-- **Test file:** `tests/services/message.service.test.ts`
+### sendMessage — `src/services/conversation.service.ts`
+- **Signature:** `sendMessage(conversationId: string, senderId: string, body: string): Promise<MessageDTO>`
+- **Throws:** `404 NOT_FOUND` (not an **active** member) · `403 CONVERSATION_READ_ONLY` (other participant deleted or blocked) · `400 INVALID_BODY` (empty or over 2000 characters after trim).
+- **Side effects:** one transaction: insert message; set the sender's `lastReadAt = createdAt`; for every other active member call `notify` with type `MESSAGE`. `notify` locks the conversation row and checks for an unread notification for that recipient and conversation before creating one; the lock serializes concurrent sends, and a read notification no longer suppresses a later one. After commit: emit `message:new` to `conv:{id}` and `notification:new` only for notifications actually created.
+- **Edge cases:** trim and strip null bytes; re-check active membership inside the write transaction and conditionally update only an active membership; sender's read marker is set to the created message time; the sender never gets a notification.
+- **Test file:** `tests/conversation.messages.test.ts`
 
-### listMessages / markConversationRead — `src/services/message.service.ts`
-- **Signatures:** `listMessages(userId, conversationId, { limit, cursor }): Promise<{ items: Message[]; nextCursor }>` · `markConversationRead(userId, conversationId): Promise<{ unreadCount: 0 }>`
-- **Edge cases:** `listMessages` requires an active member (else 404), returns newest first by `(createdAt desc, id desc)`; for club conversations the **full history** is visible to current members (D-02). `markConversationRead` sets `lastReadAt = now` and marks that conversation's `MESSAGE` notifications read; idempotent.
-- **Test file:** `tests/services/message.service.test.ts`
+### listConversationMessages / markConversationRead — `src/services/conversation.service.ts`
+- **Signatures:** `listConversationMessages(conversationId, userId, cursor?, limit = 24): Promise<{ items: MessageDTO[]; nextCursor: string | null }>` · `markConversationRead(conversationId, userId): Promise<void>`
+- **Edge cases:** listing requires an active member (else 404), uses stable `(createdAt desc, id desc)` keyset pagination and bounded integer limits from 1–50; malformed or oversized cursors return 400. `markConversationRead` re-checks active membership in the transaction, updates only that member's `lastReadAt`, and marks only their unread `MESSAGE` notifications read; repeated calls are safe. Unread counts are scoped by the member's read marker and exclude their own messages.
+- **Test file:** `tests/conversation.messages.test.ts`
 
 ### revokeUserFromConversation — `src/realtime/rooms.ts`
 - **Signature:** `revokeUserFromConversation(userId: string, conversationId: string): Promise<void>`
 - **Purpose:** end live access immediately.
-- **Side effects:** remove every socket of the user from `conv:{id}` and emit `access:revoked { conversationId }` to them.
-- **Edge cases:** safe when the user has no sockets; called from leave, remove, club delete, block (private), account deletion, suspension (all rooms).
-- **Test file:** `tests/realtime/socket.test.ts`
+- **Side effects:** remove every socket of the user from `conv:{id}` and emit `access:revoked { conversationId }` to them. `joinSocketToConversation` checks active membership before and after joining; only the authenticated user ID in socket data is used.
+- **Edge cases:** safe when the user has no sockets; called from club leave/removal. Account deletion revokes the user's active conversation rooms after commit.
+- **Test file:** `tests/realtime.authorization.test.ts`
+
+### conversation:subscribe — `src/lib/socket.ts`
+- **Purpose:** authorize a socket's subscription to one private conversation room.
+- **Edge cases:** connections require a valid access token for an `ACTIVE` account; subscription uses `socket.data.userId` and an active `ConversationMember` row, never a client-supplied user ID. Invalid IDs and non-members are denied; reconnecting clients must resubscribe and recover missed messages through the paginated history endpoint.
+- **Test files:** `tests/realtime.authorization.test.ts`, `client/src/hooks/useConversationRealtime.test.tsx`
 
 ## Clubs
 
@@ -294,9 +305,15 @@ Previous: [7. Folder & File Structure] · Next: proceed to → [9. Test Plan]
 ## Notifications and safety
 
 ### notify — `src/services/notification.service.ts`
-- **Signature:** `notify(tx: Tx, n: { recipientId: string; type: NotificationType; actorId?: string; bookRequestId?; friendRequestId?; clubId?; clubInvitationId?; clubJoinRequestId?; conversationId? }): Promise<Notification | null>`
-- **Edge cases:** returns `null` and creates nothing when `recipientId === actorId`, when the recipient is not `ACTIVE`, or (for `MESSAGE`) when an unread one already exists for that conversation; registers an `afterCommit` hook that emits `notification:new`.
+- **Signature:** `notify(tx: Tx, ctx: TxContext, input: NotifyInput): Promise<void>`
+- **Edge cases:** creates nothing for self-notifications, inactive/missing recipients, or an already-notified event; locks the event resource to serialize duplicate processing. `MESSAGE` creates one unread notification per recipient and conversation. Emits `notification:new` only after a new notification's transaction commits.
+- **Request/friendship events:** book-request received/cancelled notify the owner; accepted/rejected notify the requester. Friendship received notifies the recipient; accepted/rejected notify the original sender. Every event records the acting user and is deduplicated by recipient, type, and source request.
 - **Test file:** `tests/services/notification.service.test.ts`
+
+### Notification reads and updates — `src/services/notification.service.ts`
+- **Signatures:** `listNotifications(userId, unreadOnly, limit, cursor)` · `getUnreadNotificationCount(userId)` · `markNotificationRead(userId, notificationId)` · `markAllNotificationsRead(userId)`
+- **Edge cases:** listing is scoped to the recipient, uses stable `(createdAt desc, id desc)` keyset pagination, defaults to 24 and accepts integer limits from 1–50; malformed cursors/limits return 400. Mark-read is recipient-scoped and idempotent (missing or other-recipient IDs return 404); mark-all only updates unread notifications owned by the recipient.
+- **Test file:** `tests/notification.service.test.ts`
 
 ### toNotificationDTO — `src/serializers/notification.serializer.ts`
 - **Signature:** `toNotificationDTO(n: Notification & relations, viewerId: string): Promise<NotificationDTO>`

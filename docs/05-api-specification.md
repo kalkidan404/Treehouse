@@ -47,11 +47,11 @@ To keep 90+ endpoints exact without repeating shapes, **shared data shapes (DTOs
 | PATCH | `/users/me/collection/:itemId` | Required | UC-09 | FR-09 | Edit item |
 | DELETE | `/users/me/collection/:itemId` | Required | UC-09 | FR-09 | Remove item |
 | GET | `/users/me/listings` | Required | UC-16 | FR-15 | My Shelf |
-| GET | `/users` | Public | UC-23 | FR-26 | Readers directory (`?q&genre&country&cursor`) |
+| GET | `/users` | Public | UC-23 | FR-26 | Readers directory (`?q&genre&country&cursor&limit`); authenticated results include viewer relationship state |
 | GET | `/users/:username` | Optional | UC-06 | FR-06, FR-25 | Public profile (`UserPublic`) |
 | GET | `/users/:username/listings` | Public | UC-06 | FR-06 | Their visible listings |
-| GET | `/users/:username/collection` | Required | UC-06 | FR-06 | Their collection |
-| GET | `/users/:username/friends` | Required | UC-06 | FR-06 | Their friends |
+| GET | `/users/:username/collection` | Public | UC-06 | FR-06 | Their public personal collection |
+| GET | `/users/:username/friends` | Public | UC-06 | FR-06 | Their public friends |
 | GET | `/users/:username/clubs` | Optional | UC-06 | FR-06 | Clubs the viewer is allowed to see |
 | GET | `/genres` | Public | UC-18 | FR-18 | Genre list |
 
@@ -103,9 +103,10 @@ To keep 90+ endpoints exact without repeating shapes, **shared data shapes (DTOs
 | Method | Path | Auth | UC | FR | Summary |
 |---|---|---|---|---|---|
 | POST | `/clubs` | Required | UC-32 | FR-31 | Create club |
-| GET | `/clubs/discover` | Public | UC-33 | FR-32 | Public clubs (`?q&genre&cursor`) |
-| GET | `/clubs/mine` | Required | UC-34 | FR-33 | My clubs |
+| GET | `/clubs/discover` | Public | UC-33 | FR-32 | Public clubs (`?q&genre&cursor&limit`; default 24, maximum 50) |
+| GET | `/clubs/mine` | Required | UC-34 | FR-33 | Current active memberships only |
 | GET | `/clubs/:id` | Optional | UC-34 | FR-33 | `ClubDetail` (view depends on viewer) |
+| GET | `/club-invitations/:id/preview` | Required | UC-39 | FR-37 | Minimal preview for this invitee's valid pending invitation |
 | PATCH | `/clubs/:id` | Owner | UC-43 | FR-39 | Edit details, visibility, policy |
 | DELETE | `/clubs/:id` | Owner | UC-44 | FR-41 | Delete club |
 | PUT | `/clubs/:id/cover` | Owner | UC-43 | FR-39 | Upload cover (multipart `file`) |
@@ -122,7 +123,7 @@ To keep 90+ endpoints exact without repeating shapes, **shared data shapes (DTOs
 | GET | `/club-invitations` | Required | UC-39 | FR-37 | My incoming invitations |
 | POST | `/club-invitations/:id/accept` | Required | UC-39 | FR-37 | Invitee accepts |
 | POST | `/club-invitations/:id/decline` | Required | UC-39 | FR-37 | Invitee declines |
-| POST | `/club-invitations/:id/cancel` | Owner | UC-38 | FR-37 | Owner cancels |
+| POST | `/club-invitations/:id/cancel` | Required (sender) | UC-38 | FR-37 | Invitation sender cancels |
 | GET | `/clubs/:id/members` | Required | UC-34 | FR-33 | Member list (members only) |
 | DELETE | `/clubs/:id/members/:userId` | Owner | UC-41 | FR-38 | Remove member |
 | POST | `/clubs/:id/leave` | Required | UC-40 | FR-38 | Leave |
@@ -131,7 +132,7 @@ To keep 90+ endpoints exact without repeating shapes, **shared data shapes (DTOs
 ### Notifications, safety, admin, system
 | Method | Path | Auth | UC | FR | Summary |
 |---|---|---|---|---|---|
-| GET | `/notifications` | Required | UC-45 | FR-42 | `?unreadOnly&cursor` |
+| GET | `/notifications` | Required | UC-45 | FR-42 | `?unreadOnly&cursor&limit` (limit 1–50, default 24) |
 | GET | `/notifications/unread-count` | Required | UC-45 | FR-42 | `{ count }` |
 | POST | `/notifications/:id/read` | Required | UC-45 | FR-42 | Mark one read |
 | POST | `/notifications/read-all` | Required | UC-45 | FR-42 | Mark all read |
@@ -182,26 +183,30 @@ Message      = { id, conversationId, sender: UserSummary?, body, createdAt }
 ConversationSummary = { id, type: "PRIVATE"|"CLUB", title: string, avatarUrl?, participant?: UserSummary, club?: { id, name },
   lastMessage: Message?, unreadCount: number, readOnly: boolean, updatedAt }
 
-ClubPreview  = { id, name, description, coverUrl?, interests: Genre[], visibility, membershipPolicy?, memberCount: number,
-                 owner: { username, displayName }, createdAt }
-ClubDetail   = ClubPreview & { viewer: { role: "OWNER"|"MEMBER"|null,
-                 pendingJoinRequestId?, pendingInvitationId?,
-                 action: "JOIN"|"REQUEST_TO_JOIN"|"CANCEL_REQUEST"|"RESPOND_TO_INVITATION"|"NONE" },
-                 conversationId?: string }                      // conversationId only for active members
+ClubSummary  = { id, name, description, coverUrl: string|null, visibility, membershipPolicy: "OPEN"|"APPROVAL_REQUIRED"|null,
+                 memberCount: number, interests: Genre[], myRole?: "OWNER"|"MEMBER"|null }
+ClubDetail   = ClubSummary & { creator: { id, username, displayName }, isMember: boolean,
+                 role?: "OWNER"|"MEMBER"|null, pendingJoinRequest?: { id }|null,
+                 pendingInvitation?: { id }|null, conversationId?: string|null } // conversationId only for active members
 ClubMemberDTO = { user: UserSummary, role: "OWNER"|"MEMBER", joinedAt }
 ClubInvitationDTO = { id, status, expiresAt, createdAt,
-                 club: { id, name, description, coverUrl? },     // minimal: all a pending invitee may see of a private club
+                 club: { id, name, description, coverUrl? } | null, // private-club details only while pending and valid; no private cover
                  inviter: UserSummary, invitee: UserSummary }
+ClubInvitationPreview = { club: { name, description }, inviter: { id, username, displayName }, expiresAt }
 JoinRequestDTO = { id, status, createdAt, club: { id, name }, requester: UserSummary }
 
-NotificationDTO = { id, type, readAt?, createdAt, actor: UserSummary?, text: string,
-  link: { kind: "BOOK_REQUEST"|"PROFILE"|"CLUB"|"CLUB_INVITATIONS"|"CLUB_JOIN_REQUESTS"|"CONVERSATION"|"NONE",
-          id?: string, username?: string } }
+NotificationType = "BOOK_REQUEST_RECEIVED"|"BOOK_REQUEST_ACCEPTED"|"BOOK_REQUEST_REJECTED"|"BOOK_REQUEST_CANCELLED"|
+  "FRIEND_REQUEST_RECEIVED"|"FRIEND_REQUEST_ACCEPTED"|"FRIEND_REQUEST_REJECTED"|
+  "CLUB_INVITATION_RECEIVED"|"CLUB_INVITATION_ACCEPTED"|"CLUB_INVITATION_DECLINED"|
+  "CLUB_JOIN_REQUEST_RECEIVED"|"CLUB_JOIN_REQUEST_APPROVED"|"CLUB_JOIN_REQUEST_REJECTED"|"CLUB_JOIN_REQUEST_CANCELLED"|
+  "MESSAGE"
+NotificationDTO = { id: string, type: NotificationType, readAt: string|null, createdAt: string,
+  actor: { id, username, displayName, avatarUrl: string|null }|null, text: string, link: string }
 HomeDTO = { stats: { listings: number, readers: number, clubs: number }?,
   shelves: { featured: ListingCard[], newArrivals: { items: ListingCard[], localized: boolean }, availableToBorrow: ListingCard[] } }
 ```
 
-Notification text is generated server-side. If the viewer can no longer access a private club, `text` is generic ("A club you were invited to…") and `link.kind` is `NONE`.
+Notification text and destinations are generated server-side. `link` is an app-relative route string, not a structured destination object. Examples include `/requests?direction=incoming`, `/u/:username`, `/clubs/:id`, `/clubs/invitations/:id`, `/clubs/:id/settings`, and `/messages/:conversationId`. The client navigates to this route and the destination applies its normal access checks.
 
 ## 5.4 Endpoint detail
 
@@ -268,11 +273,13 @@ Implemented in: `request.controller.ts → create` · `request.service.ts → cr
 ### POST /requests/:id/accept  (and `/reject`)
 No body. Success — `200`: `data: BookRequestDTO` (accept includes `conversationId`).
 Rules: caller must be the request's owner (else `404`); status must be `PENDING` (else `409 NOT_PENDING`); the listing may be `UNAVAILABLE`; availability is **not** changed; on accept the private conversation for the pair is created or reused in the same transaction; the requester is notified. Blocked pair → `403 BLOCKED`.
+Notifications go to the requester on acceptance or rejection, and to the owner when the requester cancels; the actor never receives their own event notification.
 Implemented in: `request.controller.ts → accept, reject` · `request.service.ts → decideRequest`
 
 ### POST /friend-requests
 Request: `{ "recipientId": "uuid" }`. Success — `201`: `data: { "request": FriendRequestDTO, "outcome": "REQUESTED" | "FRIENDS" }`.
 Rules: `outcome` is `FRIENDS` when the recipient already had a pending request to the caller (that request is accepted; no new row).
+The recipient is notified when a request is received; the original sender is notified when it is accepted (including reciprocal sends) or rejected.
 Errors: `400` self · `403 BLOCKED` · `404` unknown or deleted user · `409 ALREADY_FRIENDS` · `409 DUPLICATE_PENDING` (caller already has a pending request to them).
 Implemented in: `friendship.controller.ts → send` · `friendship.service.ts → sendFriendRequest`
 
@@ -284,7 +291,12 @@ Implemented in: `conversation.controller.ts → openPrivate` · `conversation.se
 ### POST /conversations/:id/messages
 Request: `{ "body": "string, trimmed, 1–2000" }`. Success — `201`: `data: Message`. Emits `message:new` to the conversation room and creates or keeps one unread `MESSAGE` notification per other member.
 Errors: `400` empty/over-length · `403 BLOCKED` (private conversation with a block either way; thread is read-only) · `404` not an active member · `429` (30 messages/minute/user).
-Implemented in: `message.controller.ts → send` · `message.service.ts → sendMessage`
+Implemented in: `conversation.controller.ts → sendMessage` · `conversation.service.ts → sendMessage`
+
+### GET /conversations/:id/messages
+Query: `limit` (integer, default 24, maximum 50), `cursor` (opaque). Success — `200`: `data: { items: Message[], nextCursor: string | null }`, newest first. Pagination is stable by `(createdAt desc, id desc)`; only active conversation members may read history.
+Errors: `400 INVALID_CURSOR` · `400 INVALID_PAGINATION` · `404` not an active member.
+Implemented in: `conversation.controller.ts → listMessages` · `conversation.service.ts → listConversationMessages`
 
 ### POST /clubs
 Request:
@@ -304,10 +316,13 @@ Success — `200`: `data: ClubDetail`. What is returned depends on the viewer:
 |---|---|---|
 | Active member | any | full `ClubDetail` incl. `conversationId` |
 | Anyone else | `PUBLIC` | preview (no `conversationId`); `viewer.action` is `JOIN`, `REQUEST_TO_JOIN`, `CANCEL_REQUEST` or `NONE` |
-| Pending invitee | `PRIVATE` | `404` here; they use `GET /club-invitations` instead |
+| Pending invitee | `PRIVATE` | `404` here; they use `GET /club-invitations/:id/preview` |
 | Anyone else | `PRIVATE` | `404 NOT_FOUND` |
 
 Implemented in: `club.controller.ts → getOne` · `club.service.ts → getClubForViewer`
+
+### GET /club-invitations/:id/preview
+Requires authentication. Returns only the club name and description, inviter identity, and invitation expiry. The invitation must belong to the caller, remain `PENDING`, and be unexpired. Invalid or unauthorized invitations return `404 NOT_FOUND`. The response contains no cover, membership count/list, or conversation information. Private-club details are omitted from the incoming invitation list once an invitation is no longer valid and pending; valid private invitations never include the cover.
 
 ### PATCH /clubs/:id
 Request (all optional): `{ "name", "description", "visibility", "membershipPolicy", "interestIds" }`.
@@ -316,18 +331,48 @@ Errors: `400` (private with a policy; changing to `PUBLIC` is allowed without a 
 Implemented in: `club.controller.ts → update` · `club.service.ts → updateClub`
 
 ### POST /clubs/:id/join
-No body. Success — `200`: `data: ClubDetail` (viewer `MEMBER`, with `conversationId`).
+No body. Success — `200`: `data: null`.
 Errors: `404` private or unknown · `409 POLICY_MISMATCH` (club is `APPROVAL_REQUIRED`) · `409 ALREADY_MEMBER` · `403 BLOCKED` (owner has blocked the caller).
 Implemented in: `clubMembership.controller.ts → join` · `clubMembership.service.ts → joinOpenClub`
 
-### POST /club-invitations/:id/accept
-No body. Success — `200`: `data: ClubDetail`.
-Errors: `404` not the invitee · `409 NOT_PENDING` · `410 INVITATION_EXPIRED` (status set to `EXPIRED`) · `409 ALREADY_MEMBER`.
-Implemented in: `clubInvitation.controller.ts → accept` · `clubInvitation.service.ts → respondToInvitation`
+### Club join requests
+- `POST /clubs/:id/join-requests` — authenticated; public `APPROVAL_REQUIRED` clubs only. Returns `201` with the created pending `ClubJoinRequestDTO`. Errors: `404 NOT_FOUND` (private/unknown club), `409 POLICY_MISMATCH` (OPEN club), `409 ALREADY_MEMBER`, `409 DUPLICATE_PENDING`, `403 BLOCKED`.
+- `GET /club-join-requests` — authenticated requester's own requests.
+- `POST /club-join-requests/:id/cancel` — requester cancels their own pending request; `404 NOT_FOUND` if it is not theirs, `409 NOT_PENDING` for a completed request.
+- `GET /clubs/:id/join-requests` — active club OWNER's pending requests.
+- `POST /club-join-requests/:id/approve` — active club OWNER only. In one transaction, marks the request approved, creates active club membership and conversation membership, and notifies the requester. Errors: `404 NOT_FOUND` for a missing request or non-owner, `409 NOT_PENDING`, `409 ALREADY_MEMBER`.
+- `POST /club-join-requests/:id/reject` — active club OWNER only; marks a pending request rejected and notifies the requester without creating membership. Errors: `404 NOT_FOUND` for a missing request or non-owner, `409 NOT_PENDING`.
+
+Request creation locks the club row and checks for active membership and another pending request inside the transaction, preventing concurrent duplicate submissions without relying on the deferred partial-index migration. Request decisions lock the request; approval also locks the club before checking active membership. Guests are rejected by authentication middleware. Partial-index migration and live PostgreSQL verification remain deferred under B-008.
+
+### Club invitations
+- `POST /clubs/:id/invitations` — active club OWNER; body `{ "userId": "uuid" }`; public and private clubs are allowed. Returns `201` with the created `ClubInvitationDTO` and a 30-day expiry. Errors: `404 NOT_FOUND` (club, owner, or active invitee not found), `403 BLOCKED`, `409 ALREADY_MEMBER`, `409 DUPLICATE_PENDING`, `429 RATE_LIMITED`.
+- `GET /clubs/:id/invitations` — active club OWNER's invitations.
+- `GET /club-invitations` — authenticated invitee's invitations; expired pending entries are presented as `EXPIRED`.
+- `GET /club-invitations/:id/preview` — authenticated invitee's minimal preview for their valid pending invitation.
+- `POST /club-invitations/:id/accept` — invitee only. Returns `200` with `{ "clubId", "conversationId" }`. In one transaction, updates invitation status and creates active club and conversation memberships. Errors: `404 NOT_FOUND` (not the invitee), `409 NOT_PENDING`, `409 ALREADY_MEMBER`, `410 INVITATION_EXPIRED` (the pending row is committed as `EXPIRED`).
+- `POST /club-invitations/:id/decline` — invitee only; returns `200` with `data: null`. Errors: `404 NOT_FOUND`, `409 NOT_PENDING`, `410 INVITATION_EXPIRED` (status updated to `EXPIRED`).
+- `POST /club-invitations/:id/cancel` — original sender only; returns `200` with `data: null`. Errors: `404 NOT_FOUND`, `409 NOT_PENDING`, `410 INVITATION_EXPIRED` (status updated to `EXPIRED`).
+
+Invitation creation locks the club row and checks owner authorization, active membership, and pending invitations inside the transaction. Concurrent acceptances are serialized by invitation and club locks. The create endpoint is limited to 30 invitations per hour.
+Implemented in: `clubInvitation.controller.ts` · `clubInvitation.service.ts`
+
+### Club membership management
+- `POST /clubs/:id/leave` — authenticated active member; the active OWNER receives `409 OWNER_MUST_TRANSFER`. Club membership and conversation membership are marked left in one transaction.
+- `DELETE /clubs/:id/members/:userId` — active OWNER removes another active member; self-removal returns `400 SELF_REMOVE`, and a club owner cannot be removed before ownership is transferred. Both membership rows are deactivated in one transaction.
+- `POST /clubs/:id/transfer-ownership` — active OWNER; body `{ "userId": "uuid" }` must identify another active member. In one transaction, the current owner becomes a member and the target becomes OWNER. Club and membership row locks serialize leave, removal, and transfers; each operation rechecks authorization and membership state while locked, and refuses to proceed unless there is exactly one active owner.
+
+Leave and removal update `ConversationMember.leftAt` in the same transaction and revoke active conversation sockets after commit. Message-history reads, sends, and Socket.IO subscriptions independently require an active conversation membership.
 
 ### GET /notifications
 Query: `unreadOnly` (bool), `limit`, `cursor`. Success — `200`: `data: { items: NotificationDTO[], nextCursor }`.
-Implemented in: `notification.controller.ts → list` · `notification.service.ts → listNotifications`
+Implemented in: `notification.controller.ts → listNotifications` · `notification.service.ts → listNotifications`
+
+### GET /notifications/unread-count
+Success — `200`: `data: { count: number }`.
+
+### POST /notifications/:id/read and POST /notifications/read-all
+Both are idempotent recipient-owned operations. Success — `200`: `data: null`.
 
 ### DELETE /users/me
 Request: `{ "password": "string" }`. Success — `200`, `data: null`; refresh cookie cleared.
@@ -336,20 +381,21 @@ Implemented in: `user.controller.ts → deleteMe` · `account.service.ts → del
 
 ## 5.5 Real-time events (Socket.IO)
 
-- **Connect:** `io(VITE_SOCKET_URL, { auth: { token: accessToken } })`. The server verifies the token and the user's `ACTIVE` status; otherwise it refuses the connection. On token expiry the client refreshes and reconnects.
-- **Rooms (server-controlled, clients cannot join rooms):** on connect the server joins the socket to `user:{userId}` and to `conv:{id}` for every conversation where the user is an active member. When a new conversation or club membership is created, the server joins that user's sockets to the room. When access ends, it removes them.
+- **Connect:** `io(VITE_SOCKET_URL, { auth: { token: accessToken } })`. The server verifies the token and the user's `ACTIVE` status; otherwise it refuses the connection.
+- **Conversation subscription:** after connecting or reconnecting, the client emits `conversation:subscribe` with `{ conversationId }`. The server derives the user from the verified socket, checks an active `ConversationMember` row, then joins only that socket to `conv:{id}` and acknowledges success; missing/former members receive `NOT_FOUND`. Clients cannot join rooms by name or supply a user identity. The socket initially joins only `user:{userId}`.
+- **Room lifecycle:** when an accepted relationship or club membership is created, the server verifies active membership before joining connected sockets. When membership ends, every socket for that user leaves the conversation room and receives `access:revoked`; subsequent subscription attempts are denied. Notifications use `user:{userId}`.
 - **Server → client events**
 | Event | Payload | Sent to |
 |---|---|---|
-| `message:new` | `Message` | `conv:{id}` (re-checks membership at emit time) |
+| `message:new` | `Message` | `conv:{id}` (active subscribers only) |
 | `notification:new` | `NotificationDTO` | `user:{id}` |
 | `access:revoked` | `{ conversationId }` | the affected user |
-- **Client → server events:** none. All writes use REST so every action passes the same validation and authorization.
-- **Reconnect:** the client refetches the newest page of the open conversation and the unread count.
+- **Client → server events:** `conversation:subscribe` is the only socket event; all writes use REST so every action passes the same validation and authorization.
+- **Reconnect:** after a successful conversation subscription, the client recovers messages from the existing paginated history endpoint until it reaches its last received message; no separate synchronization store is used.
 
 ## 5.6 Error codes (the frontend maps these)
 
-`VALIDATION_ERROR` · `UNAUTHENTICATED` · `INVALID_CREDENTIALS` · `INVALID_TOKEN` · `ACCOUNT_SUSPENDED` · `FORBIDDEN` · `NOT_FOUND` · `EMAIL_TAKEN` · `USERNAME_TAKEN` · `LISTING_UNAVAILABLE` · `METHOD_NOT_OFFERED` · `OWN_LISTING` · `DUPLICATE_PENDING` · `ALREADY_FRIENDS` · `NOT_ELIGIBLE` · `BLOCKED` · `NOT_PENDING` · `INVITATION_EXPIRED` · `OWNER_MUST_TRANSFER` · `ALREADY_MEMBER` · `POLICY_MISMATCH` · `IMAGE_LIMIT` · `LAST_IMAGE` · `COLLECTION_LIMIT` · `PAYLOAD_TOO_LARGE` · `UNSUPPORTED_MEDIA` · `RATE_LIMITED` · `INTERNAL`.
+`VALIDATION_ERROR` · `UNAUTHENTICATED` · `INVALID_CREDENTIALS` · `INVALID_TOKEN` · `ACCOUNT_SUSPENDED` · `FORBIDDEN` · `NOT_FOUND` · `EMAIL_TAKEN` · `USERNAME_TAKEN` · `LISTING_UNAVAILABLE` · `METHOD_NOT_OFFERED` · `OWN_LISTING` · `DUPLICATE_PENDING` · `ALREADY_FRIENDS` · `NOT_ELIGIBLE` · `BLOCKED` · `NOT_PENDING` · `INVITATION_EXPIRED` · `OWNER_MUST_TRANSFER` · `OWNER_INTEGRITY` · `MEMBERSHIP_SYNC_FAILED` · `SELF_REMOVE` · `ALREADY_MEMBER` · `POLICY_MISMATCH` · `IMAGE_LIMIT` · `LAST_IMAGE` · `COLLECTION_LIMIT` · `PAYLOAD_TOO_LARGE` · `UNSUPPORTED_MEDIA` · `RATE_LIMITED` · `INTERNAL`.
 
 Status usage: `400` validation, `401` no/invalid token, `403` known but not allowed (blocked, not eligible, suspended), `404` not found or hidden, `409` conflict with current state, `410` expired, `413` upload too large, `415` wrong file type, `429` rate limited, `500` unexpected (generic message; details only in logs).
 
@@ -362,7 +408,7 @@ Status usage: `400` validation, `401` no/invalid token, `403` known but not allo
 | Password forgot | 3 / hour / email, 10 / hour / IP |
 | Book requests | 20 / hour |
 | Friend requests | 30 / day |
-| Club invitations | 30 / day; join requests 20 / day; clubs created 5 / day |
+| Club invitations | 30 / hour; join requests 20 / day; clubs created 5 / day |
 | Messages | 30 / minute |
 | Uploads | 30 / hour |
 | Reports | 10 / day |

@@ -14,7 +14,7 @@ Stack: React 18 + TypeScript + Vite, Tailwind, shadcn/ui primitives (unmodified,
 2. **Never add** generic rounded cards, SaaS-dashboard patterns, gradients, glassmorphism, neon, bright white layouts, or social-feed sections that Figma does not show.
 3. **Brand:** the wordmark and all copy read **Treehouse**. The screenshot's "CommonLeaf" is replaced. A CI check (`check:brand`) fails on "commonleaf" anywhere.
 4. **Pages without a Figma frame** (everything except the homepage unless the owner supplies more) are built **only from the components and tokens of the homepage**: same type scale, spacing, wood ledge, buttons and form styling. These layouts are listed in 6.2 and are subject to owner approval; do not add decorative elements that are not already in the homepage design.
-5. **Mood:** warm, moody, intimate, editorial library: deep charcoal/espresso backgrounds, warm cream type, amber/gold highlights, walnut wood ledges with restrained shadow. Dark theme only.
+5. **Mood:** warm, moody, intimate, editorial library. Dark mode: deep charcoal/espresso backgrounds, warm cream type, amber/gold highlights, walnut wood ledges with restrained shadow. Light mode: warm airy editorial library — the same library in daylight, using the approved light tokens (`#FAF7F2` background, `#B5844C` primary, `#2C221A` text, etc.). Both themes share identical layouts, components and structure; only colors, surfaces, borders and shadows differ. The dual-theme system (Light / Dark / System) is a confirmed product decision (OD-20 / D-01).
 6. **One token set**, extracted from Figma into `src/styles/tokens.css` and `tailwind.config.ts`. Do not mix the two palettes in the brief. Until Figma values are extracted, the provisional mapping below is used; **Figma values win**.
 
 | Semantic token | Provisional value (replace with Figma) | Use |
@@ -54,8 +54,9 @@ A contrast test computes WCAG AA ratios for every text/background pair actually 
 | `/books/:id` | `ListingDetailPage` | Public | UC-15, UC-19, UC-20 |
 | `/community` | `CommunityPage` | Public (Requests/Friends tabs: Protected) | UC-23, UC-24–27 |
 | `/u/:username` | `ProfilePage` | Public | UC-06, UC-24, UC-28, UC-46, UC-47 |
-| `/clubs` | `ClubsPage` | Public (My Clubs, Invitations: Protected) | UC-33, UC-34, UC-39 |
-| `/clubs/:id` | `ClubPage` | Public (member space: Protected) | UC-34–36, UC-40–42 |
+| `/clubs` | `ClubsPage` | Public (My Clubs: Protected) | UC-33, UC-34 |
+| `/clubs/:id` | `ClubPage` | Public preview (member space: later task) | UC-34–36 |
+| `/clubs/invitations/:invitationId` | `ClubPage` | Protected | UC-39 |
 | `/clubs/new` | `ClubFormPage` | Protected | UC-32 |
 | `/clubs/:id/settings` | `ClubSettingsPage` | Protected (owner) | UC-37, UC-38, UC-42–44 |
 | `/login` | `LoginPage` | Public | UC-02 |
@@ -113,29 +114,30 @@ Every page implements the states: **loading, empty, error (with retry), success,
 - **States:** empty ("You haven't listed a book yet" + List a book).
 
 ### ProfilePage (`src/pages/profile/ProfilePage.tsx`)
-- **Layout:** profile header (avatar, display name, `@username`, location when public) → action row (not for self): `RelationshipButton`, "Message" (only when `viewer.canMessage`), overflow menu (Report, Block/Unblock); for self: "Edit profile" → `/settings` → bio → interests chips → "Currently reading" (title and author, labelled as such) → sections: Active listings (`Shelf`), Collection (members), Friends (members), Clubs (only those the viewer may see).
-- **Guest:** listings visible; Collection and Friends show "Log in to see this"; `RelationshipButton` opens `AuthModal`.
-- **Data:** `useProfile`, `useProfileListings`, `useProfileCollection`, `useProfileFriends`, `useProfileClubs`.
-- **RelationshipButton states:** `NONE` → "Add friend"; `OUTGOING_PENDING` → "Request sent" + Cancel; `INCOMING_PENDING` → Accept / Decline; `FRIENDS` → "Friends" (no action). If the response `outcome` is `FRIENDS`, show a toast "You're now friends".
+- **Layout:** profile header (avatar, display name, `@username`, location when public) → relationship action row for another reader or own-profile "Edit profile" link to `/settings` → bio → interests chips → "Currently reading" (title and author, labelled as such) → sections: Active listings (`Shelf`), personal Collection, Friends.
+- **Guest:** public profile fields, listings, personal Collection and Friends are visible. "Add friend" opens `AuthModal`; no friendship action runs before login.
+- **Data:** `useProfile`, `useProfileListings`, `useProfileCollection`, `useProfileFriends`, and friendship request/mutation hooks. Clubs arrive in T-114.
+- **Relationship action row:** `NONE` → "Send friend request"; `OUTGOING_PENDING` → Cancel; `INCOMING_PENDING` → Accept / Reject; `FRIENDS` → "Friends" (no action). If sending resolves a reciprocal request, show a toast "You're now friends".
 - **States per section:** loading, empty ("Nothing here yet"), error.
 
 ### CommunityPage (`src/pages/community/CommunityPage.tsx`)
-- **Layout:** tabs **Readers** (everyone), **Friends** and **Requests** (members). Readers: `SearchField` (name or username), genre select, country select → grid of `UserCard`s (avatar, name, `@username`, location if public, up to 3 interests, 2-line bio preview, "View profile", `RelationshipButton`) → Load more. Friends: list from `useFriends` with a "Message" button. Requests: incoming (Accept/Decline) and outgoing (Cancel).
+- **T-083:** members have **Friends** and **Requests** tabs. Requests show incoming (Accept/Reject) and outgoing (Cancel); friends link to public profiles. Guests are prompted to log in before accessing their personal lists.
+- **T-084:** adds a guest-visible **Readers** tab with search by name or username, genre and country-code filters, and responsive public reader cards showing avatar, username, bio, public location and interests. Cards link to public profiles and use `RelationshipButton` for the viewer's relationship state; readers paginate with Load more.
 - **No** feed, timeline, activity stream, or computed "shared books"/"mutual interests" counts.
-- **Data:** `useReaders`, `useFriends`, `useFriendRequests`, `useFriendRequestAction`.
+- **Data:** `useReaders`, `useGenres`, and the existing friendship request/mutation hooks. Reader discovery includes relationship state for authenticated viewers without exposing it to guests.
 
 ### ClubsPage (`src/pages/clubs/ClubsPage.tsx`)
-- **Layout:** title "Book Clubs", "Create a club" button (guests → `AuthModal`), tabs **Discover** (everyone), **My clubs** (members), **Invitations** (members; badge with pending count).
-- **Discover:** `SearchField` + genre filter → `ClubCard` grid (cover, name, 2-line description, interests, member count, "Open to join" or "Approval required") → Load more. **Public clubs only.**
-- **My clubs:** `ClubCard` grid with a role label (Owner/Member).
-- **Invitations:** `InvitationCard` list (club name, description, cover, inviter, expiry date, Accept/Decline). Expired ones show "Expired" and no actions.
-- **Data:** `useClubsDiscover`, `useMyClubs`, `useMyInvitations`, `useInvitationAction`.
+- **Layout:** title "Book Clubs", authenticated "Create a club" link, tabs **Discover Clubs** (everyone) and **My Clubs** (authenticated members).
+- **Discover:** `SearchField` + genre filter → responsive club-card grid (cover, name, description, interests, public member count, and membership policy) → bounded cursor pagination. The API returns **public clubs only**.
+- **My Clubs:** authenticated club-card grid for the viewer's active memberships with Owner/Member role.
+- **States:** loading, error/retry, empty, and success states use shared UI components. Invitation management and accept/decline actions are handled in a later task.
+- **Data:** `useDiscoverClubs`, `useMyClubs`, and `useGenres`.
 
 ### ClubPage (`src/pages/clubs/ClubPage.tsx`)
-- **Non-member of a public club (preview):** cover, name, description, interests, owner display name, member count, "Public club", policy sentence ("Anyone can join" / "New members join after the owner approves"), `ClubActionButton` (`JOIN` → "Join club", `REQUEST_TO_JOIN` → "Request to join", `CANCEL_REQUEST` → "Cancel request"). Guest click → `AuthModal`. **No conversation, no member list.**
-- **Member:** header (cover, name, "Settings" for the owner) → tabs **Conversation** (`MessageThread` for `conversationId`), **Members** (`MemberRow` list; owner can Remove with `ConfirmDialog`; owner sees "Invite" opening `InviteDialog`, which searches readers via `GET /users?q`), **About** → "Leave club" (members; owner sees "Transfer ownership before leaving").
-- **Private club, not a member:** `NotFoundPage`. A pending invitee sees the invitation only under Clubs → Invitations.
-- **Data:** `useClub`, `useClubMembers`, `useJoinClub`, `useRequestToJoin`, `useLeaveClub`, `useRemoveMember`.
+- **Public preview:** cover, name, description, reading interests, creator display name, member count, public visibility, and policy. Non-members receive no member list or conversation information.
+- **Private invitation preview** at `/clubs/invitations/:invitationId`: authenticated valid pending invitees see only club name/description, inviter, and expiry. Invalid or expired invitations show an unavailable state; the API does not include covers, member data, or conversation details.
+- **Private club without membership or valid invitation:** unavailable/not-found state. Member space and join/leave actions remain in their dependent tasks.
+- **Data:** `useClubDetail` and `useClubInvitationPreview`.
 
 ### ClubFormPage (`src/pages/clubs/ClubFormPage.tsx`)
 - **Fields:** name, description, visibility radio (Public: "Appears in Discover; anyone can see the club's page." / Private: "Invitation only; hidden from everyone else."), membership policy radio shown **only when Public** (Approval required — default; Open), interests (`GenrePicker`, ≤ 5), optional cover (`ImageUploader`, 1).
@@ -153,11 +155,12 @@ Every page implements the states: **loading, empty, error (with retry), success,
 ### MessagesPage (`src/pages/messages/MessagesPage.tsx`)
 - **Layout:** desktop two panes (conversation list | thread); mobile: list, then thread full-screen with a back button. `ConversationListItem`: avatar/title, one-line last-message preview, time, unread badge. Thread: header (name; private → profile link; club → club link), `MessageThread` (newest at the bottom; scrolling up loads older pages), `MessageComposer` (Enter sends, Shift+Enter newline, counter when above 1800 characters).
 - **States:** empty list ("No conversations yet. Messaging opens after a book request or friendship is accepted."); read-only thread with a notice when a block exists; failed send shows the message with Retry; `aria-live="polite"` announces incoming messages; access revoked closes the thread and shows "You no longer have access to this conversation".
-- **Data:** `useConversations`, `useMessages` (infinite), `useSendMessage`, `useMarkConversationRead`, `useSocket`.
+- **Data:** `useConversations`, `useMessages` (infinite), `useSendMessage`, `useMarkConversationRead`, `useConversationRealtime` (authenticated Socket.IO subscription and reconnect recovery through message history).
 
 ### NotificationsPage (`src/pages/notifications/NotificationsPage.tsx`)
-- **Layout:** title, "Mark all read", list of `NotificationItem` (actor avatar, text, relative time, unread marker as text/shape, not color alone). Clicking an item marks it read and navigates to `link`. The header `NotificationBell` dropdown shows the latest 8 with a link to this page.
-- **Data:** `useNotifications`, `useUnreadCount`, `useMarkNotificationRead`, `useMarkAllRead`.
+- **Layout:** title, "Mark all read", cursor-paginated list of `NotificationItem` (actor avatar, text, relative time, explicit read/unread state). Opening an unread item marks it read before navigating to the server-provided app-relative `link`; a separate action marks it read without navigating. Loading, retryable error and empty states are provided.
+- **Data:** API functions in `src/api/notifications.ts`; `useNotifications`, `useUnreadCount`, `useMarkNotificationRead`, `useMarkAllRead`. Read mutations invalidate the notification lists and unread-count query. Club destinations are rendered from the serializer route even while club-event producers remain in T-108.
+- The `NotificationBell` in the header displays the unread count; opening it loads the latest eight notifications on demand. The mobile navigation shows the same count next to its Notifications link.
 
 ### SettingsPage (`src/pages/settings/SettingsPage.tsx`)
 - **Tabs:** **Profile** (avatar upload/remove, display name, bio, city, country, location visibility radio "Show my city and country" / "Hide my location" with an explanation that hidden-location listings won't appear in location searches, interests, currently reading) · **Collection** (list with add/edit/remove; note that a collection item is not an offer) · **Blocked users** (list with Unblock) · **Account** (Delete account → `ConfirmDialog` with password).
@@ -190,7 +193,7 @@ Every page implements the states: **loading, empty, error (with retry), success,
 | `RelationshipButton` | Four friendship states | Profile, Community |
 | `RequestPanel`, `RequestCard` | Send a request; list request | Listing detail, Requests |
 | `ConversationList`, `ConversationListItem`, `MessageThread`, `MessageBubble`, `MessageComposer` | Messaging | Messages, Club page |
-| `NotificationBell`, `NotificationItem`, `UnreadBadge` | Notifications | Header, Notifications |
+| `NotificationBell`, `NotificationItem` | Unread count, recent notification preview and read/unread notification rows | Header, Notifications |
 | `ClubCard`, `ClubActionButton`, `InvitationCard`, `JoinRequestCard`, `MemberRow`, `InviteDialog`, `ConsequenceNotice` | Clubs | Clubs, Club, Club settings |
 | `ImageUploader` | Select, preview, reorder, remove; pre-checks size/type | Listing form, Club form, Settings |
 | `AuthModal` | Login/signup in place | restricted actions |
@@ -210,10 +213,11 @@ Every page implements the states: **loading, empty, error (with retry), success,
 | `useRequests.ts` | `useCreateRequest`, `useRequests`, `useRequest`, `useRequestAction` (accept/reject/cancel) | `/requests*` |
 | `useFriends.ts` | `useReaders`, `useSendFriendRequest`, `useFriendRequests`, `useFriendRequestAction`, `useFriends` | `/users`, `/friend-requests`, `/friends` |
 | `useMessages.ts` | `useConversations`, `useOpenPrivateConversation`, `useMessages`, `useSendMessage`, `useMarkConversationRead` | `/conversations*` |
-| `useSocket.ts` | `useSocket` (connect/disconnect, cache updates) | Socket.IO |
-| `useClubs.ts` | `useClubsDiscover`, `useMyClubs`, `useClub`, `useCreateClub`, `useUpdateClub`, `useDeleteClub`, `useClubCover`, `useClubMembers`, `useJoinClub`, `useRequestToJoin`, `useCancelJoinRequest`, `useLeaveClub`, `useRemoveMember`, `useTransferOwnership` | `/clubs*` |
+| `useConversationRealtime.ts` | `useConversationRealtime` (authenticated conversation subscription, incoming messages, access revocation, reconnect recovery) | Socket.IO |
+| `useNotificationsRealtime.ts` | `useNotificationsRealtime` (authenticated notification events, cache updates and reconnect refresh) | Socket.IO |
+| `useClubs.ts` | `useDiscoverClubs`, `useMyClubs`, `useClubDetail`, `useClubInvitationPreview` | `/clubs*`, `/club-invitations/:id/preview` |
 | `useClubRequests.ts` | `useJoinRequests`, `useJoinRequestAction`, `useMyInvitations`, `useInvitationAction`, `useClubInvitations`, `useInviteUser`, `useCancelInvitation` | `/club-join-requests*`, `/club-invitations*` |
-| `useNotifications.ts` | `useNotifications`, `useUnreadCount`, `useMarkNotificationRead`, `useMarkAllRead` | `/notifications*` |
+| `useNotifications.ts` | `useNotifications` (cursor-paginated), `useUnreadCount`, `useMarkNotificationRead`, `useMarkAllRead` | `/notifications*` |
 | `useSafety.ts` | `useReport`, `useBlocks`, `useBlockUser`, `useUnblockUser` | `/reports`, `/blocks` |
 | `useAdmin.ts` | `useAdminReports`, `useResolveReport`, `useHideListing`, `useSuspendUser` | `/admin/*` |
 
@@ -222,7 +226,7 @@ Every page implements the states: **loading, empty, error (with retry), success,
 - **Tokens:** the access token is kept **in memory only** (never `localStorage`). On app load the client calls `POST /auth/refresh` once to restore the session (full-page spinner until it settles). `src/lib/axios.ts` sets `baseURL`, `withCredentials: true`, attaches the token, and on a `401 UNAUTHENTICATED` performs a single-flight refresh then retries the request once; if refresh fails the user is logged out.
 - **Errors:** `src/lib/errors.ts` maps API `data.code` to friendly text. Raw `message` strings and stack traces are never shown. Unknown errors show "Something went wrong. Try again."
 - **Guest gating:** `useRequireAuth(action)` runs the action if logged in, otherwise opens `AuthModal` and stays on the page.
-- **Realtime:** `useSocket` connects after login and disconnects on logout. `message:new` updates the messages cache and the conversation list; `notification:new` prepends to notifications and bumps the unread count; `access:revoked` removes the conversation from the cache and leaves the thread. On reconnect, refetch the open conversation and unread count.
+- **Realtime and notifications:** `useConversationRealtime` handles private conversation events and message-history recovery. `useNotificationsRealtime` listens for the authenticated `notification:new` event, updates cached lists, refreshes the unread count, and refetches notification queries on reconnect. Read mutations also invalidate notification lists and the unread-count query.
 - **Query keys:** `['listings', filters]`, `['listing', id]`, `['profile', username]`, `['requests', direction, status]`, `['conversations']`, `['messages', conversationId]`, `['clubs', 'discover', filters]`, `['club', id]`, `['notifications']`, `['unread']`. Mutations invalidate exactly the keys they affect.
 - **Forms:** react-hook-form with a Zod resolver; schemas live in `src/schemas/` and use the same limits as the API (`src/constants/limits.ts`).
 - **Images:** the client checks type and size and shows a preview, but the server is the authority.

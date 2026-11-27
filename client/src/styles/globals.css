@@ -1,0 +1,212 @@
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    /* Prevent FOUC: default to dark until theme engine runs */
+    color-scheme: dark;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--text-main);
+    font-family: 'DM Sans', Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.2s ease, color 0.2s ease;
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, h4, .font-serif {
+    font-family: 'Libre Caslon Display', 'Playfair Display', Georgia, serif;
+  }
+
+  /* Skip-to-content link for accessibility */
+  .skip-link {
+    position: absolute;
+    top: -100%;
+    left: 0;
+    z-index: 9999;
+    padding: 0.5rem 1rem;
+    background: var(--primary);
+    color: var(--background);
+    font-weight: 600;
+    border-radius: 0 0 var(--radius) var(--radius);
+    transition: top 0.1s;
+  }
+  .skip-link:focus {
+    top: 0;
+  }
+
+  /* Focus ring — consistent across both themes */
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+}
+
+@layer components {
+  /* ── Hero ambient glow ── */
+  .hero-light {
+    position: absolute;
+    top: 2%;
+    right: 8%;
+    width: 480px;
+    height: 320px;
+    background: radial-gradient(rgba(245, 199, 126, 0.22) 0%, rgba(0, 0, 0, 0) 68%);
+    filter: blur(16px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  [data-theme="light"] .hero-light {
+    background: radial-gradient(rgba(181, 132, 76, 0.18) 0%, rgba(250, 247, 242, 0) 70%);
+  }
+
+  /* ── Architectural vertical stripes ── */
+  .hero-stripes {
+    background: repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 140px,
+      rgba(255, 255, 255, 0.02) 141px
+    );
+  }
+  [data-theme="light"] .hero-stripes {
+    background: repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 140px,
+      rgba(115, 86, 58, 0.03) 141px
+    );
+  }
+
+  /* ── Wooden shelf plank ── */
+  .wood-shelf-plank {
+    background: var(--shelf-gradient);
+    box-shadow: var(--shelf-shadow);
+    transform: perspective(300px) rotateX(6deg);
+    transform-origin: bottom center;
+  }
+  .wood-shelf-back {
+    background: var(--shelf-back);
+  }
+
+  /* ── 3D book cover ── */
+  .book-cover-frame {
+    border-radius: 1px 4px 4px 1px;
+    box-shadow: -6px 9px 13px rgba(0, 0, 0, 0.44), inset -5px 0 rgba(0, 0, 0, 0.15);
+    transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease;
+  }
+  .book-cover-frame:hover {
+    transform: translateY(-8px);
+    box-shadow: -8px 16px 22px rgba(0, 0, 0, 0.55), inset -5px 0 rgba(0, 0, 0, 0.15);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .book-cover-frame,
+    .book-cover-frame:hover {
+      transform: none;
+      transition: none;
+    }
+  }
+
+  /* ── Primary button ── */
+  .btn-primary {
+    background-color: var(--primary);
+    color: var(--background);
+    box-shadow: 0 4px 18px rgba(217, 155, 82, 0.2);
+    font-weight: 600;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+    box-shadow: 0 6px 24px rgba(217, 155, 82, 0.35);
+    transform: translateY(-1px);
+  }
+  .btn-primary:active:not(:disabled) {
+    background-color: var(--primary-active);
+    transform: translateY(0);
+  }
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ── Outline button ── */
+  .btn-outline {
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    background-color: transparent;
+    transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+  }
+  .btn-outline:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+    background-color: rgba(245, 199, 126, 0.05);
+  }
+  .btn-outline:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ── Ghost / text button ── */
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-muted);
+    transition: color 0.2s ease, background-color 0.2s ease;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    color: var(--text-main);
+    background-color: rgba(197, 179, 158, 0.08);
+  }
+
+  /* ── Form input ── */
+  .input-base {
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    border-radius: var(--radius);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .input-base::placeholder {
+    color: var(--secondary-text);
+  }
+  .input-base:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.15);
+    outline: none;
+  }
+  .input-base:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ── Card / surface ── */
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .card-elevated {
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+}

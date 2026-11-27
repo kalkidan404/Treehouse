@@ -1,0 +1,68 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Treehouse — Design Tokens
+   Dark mode is the default (matches the established moody library aesthetic).
+   Light mode tokens are the officially approved palette (OD-20).
+   ───────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── Dark Mode (default) — moody library ── */
+  --background:        #232524;
+  --surface:           #2d302e;
+  --surface-elevated:  #363837;
+  --primary:           #f5c77e;
+  --primary-hover:     #ffd28c;
+  --primary-active:    #d99b52;
+  --text-main:         #e7ded1;
+  --text-muted:        #c5b39e;
+  --secondary-text:    #9e8b76;
+  --border:            rgba(197, 179, 158, 0.14);
+  --border-strong:     rgba(197, 179, 158, 0.28);
+
+  /* Status */
+  --success:           #3e5242;
+  --success-text:      #a9c4ac;
+  --error:             #7a3030;
+  --error-text:        #f4a0a0;
+  --info:              #374c5c;
+  --info-text:         #a0bdd4;
+
+  /* Wooden shelf */
+  --shelf-gradient:    linear-gradient(180deg, #75492a 0%, #4a2e1d 100%);
+  --shelf-shadow:      0 15px 23px rgba(0, 0, 0, 0.55), inset 0 2px rgba(255, 220, 176, 0.15);
+  --shelf-back:        linear-gradient(180deg, rgba(59, 38, 24, 0.21) 0%, rgba(35, 27, 22, 0.62) 100%);
+  --shelf-height:      14px;
+
+  /* Misc */
+  --radius:            6px;
+  --radius-sm:         4px;
+  --radius-lg:         10px;
+  --focus-ring:        0 0 0 2px var(--primary);
+}
+
+/* ── Light Mode — warm airy editorial library ── */
+[data-theme="light"] {
+  --background:        #faf7f2;
+  --surface:           #f3ede4;
+  --surface-elevated:  #eadecd;
+  --primary:           #b5844c;
+  --primary-hover:     #c89d66;
+  --primary-active:    #8c6a48;
+  --text-main:         #2c221a;
+  --text-muted:        #6e5f51;
+  --secondary-text:    #73563a;
+  --border:            #e5ddd0;
+  --border-strong:     #d6c9b6;
+
+  /* Status */
+  --success:           #e8f0e9;
+  --success-text:      #3e5242;
+  --error:             #fce8e8;
+  --error-text:        #7a3030;
+  --info:              #e8edf2;
+  --info-text:         #374c5c;
+
+  /* Wooden shelf — warm oak/honey */
+  --shelf-gradient:    linear-gradient(90deg, #d4b48c 0%, #e2c6a3 50%, #d4b48c 100%);
+  --shelf-shadow:      0 12px 18px rgba(115, 86, 58, 0.2), inset 0 2px rgba(255, 250, 241, 0.6);
+  --shelf-back:        linear-gradient(180deg, rgba(214, 201, 182, 0.34) 0%, rgba(243, 237, 228, 0.74) 100%);
+}

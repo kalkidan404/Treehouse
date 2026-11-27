@@ -1,0 +1,20 @@
+{
+  "name": "treehouse",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=client",
+    "dev:server": "npm run dev --workspace=server",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "check:brand": "node scripts/check-brand.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:api-auth": "node scripts/check-api-auth.mjs",
+    "verify": "npm run check:brand && npm run check:secrets && npm run check:api-auth"
+  },
+  "devDependencies": {}
+}

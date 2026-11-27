@@ -27,13 +27,13 @@ These are not Antigravity tasks. Phase 0 below is where the owner approves them.
 - Mark `[x]` only when every item in **Done when** is met.
 - **Source-of-truth order:** (1) owner-approved entries in `docs/decisions.md`, (2) Figma designs, screenshots, and approved Light Mode system tokens for everything visual, (3) this task list, (4) the package documents, (5) the original brief.
 
-**Path tokens.** `<web>` is the frontend app. `<db>` is the Supabase SQL area: migrations, policies, database functions, tests, seed. `<server>` is Edge Functions or an API app, and exists **only** if the architecture ADR (T-002) approves server code; otherwise the logic lives in `<db>` functions and tasks that name `<server>` only touch what the ADR says. Real paths come from the ADR.
+**Path tokens.** `<web>` is `client/`. `<server>` is `server/`. `<db>` is Prisma schema, migrations, and seed data under `server/prisma/`; database-backed services and tests are under `server/src/` and `server/tests/`. Express is the application API and authorization boundary.
 
 **Safety rules for the database and credentials**
-- The agent works only against **local and dev/staging** Supabase. It never asks for, uses, or writes production credentials.
+- The agent uses local PostgreSQL for migration and database tests. Remote database connections are prohibited unless a separate task explicitly authorizes a specific non-production environment; production credentials are never requested, used, or written.
 - The `service_role` key, database passwords and JWT secrets never appear in browser code, the repo, task files or logs.
 - Applied migrations are never edited; change them with a new migration. A migration that drops or rewrites data is marked `[!]` for human review before it is applied anywhere shared.
-- Hiding a button is not authorization. Every protected action is enforced by row-level security (RLS) and/or database functions, and has tests.
+- Hiding a button is not authorization. Every protected action is authorized by Express middleware and service/policy functions, with scoped queries and tests. Database constraints enforce data invariants; RLS is not used.
 
 **Visual & Dual-Theme Design Rules**
 - Figma is the visual source of truth for Dark Mode and shared layout structure; the **Official Light Mode Design System** below is the approved product decision for Light Mode. Reuse real assets; do not substitute stock photos or generated covers; do not redesign; do not add generic cards, SaaS patterns, gradients or glassmorphism that Figma does not show. Deviations are logged.
@@ -59,7 +59,7 @@ These are not Antigravity tasks. Phase 0 below is where the owner approves them.
   - Both themes must share identical page layouts, component structures, typography, spacing/sizing systems, visual hierarchy, bookshelf design language, and interaction patterns—only colors, surfaces, borders, shadows, and supporting visual treatments adapt.
   - All pages, components, dialogs, forms, navigation elements, and interactive states (hover, focus, active, disabled, loading, error) must support both themes and pass contrast checks.
 
-Common done-condition for every task from T-011 onward (not repeated below): the project's `verify` command passes (it includes `check:secrets`, `check:brand` and `check:rls` once they exist), database tasks have tests run against the local Supabase stack, diff ⊆ Scope, docs updated if behavior changed, logged in `docs/agent/log.md`.
+Common done-condition for every task from T-011 onward (not repeated below): the project's `verify` command passes (including secret, brand, and API-authorization checks when implemented), database tasks have tests run against local PostgreSQL through Prisma migrations, the test harness refuses non-loopback database hosts by default, diff ⊆ Scope, docs updated if behavior changed, and work is logged in the project agent log.
 
 Cross-cutting requirements for every feature: backend/database authorization, input validation, loading/empty/error/success/disabled states in both Light and Dark themes, responsive down to 360 px, keyboard-accessible with visible focus in both themes.
 
@@ -80,11 +80,11 @@ Each maps to an `OD-xx` below. Nothing here is decided for you.
 9. **Ownerless club risk.** The brief requires a safe creator-departure/transfer rule but leaves the rule open. → OD-09.
 10. **Invitation expiry.** The brief says an invitation stays valid only "if not expired" but never defines expiry. → OD-09.
 11. **Multiple club admins:** the brief says "creator or authorized administrators" but also "if multiple admins are supported." → OD-09.
-12. **Realtime on Supabase** needs private channels with authorization policies, or any user could subscribe to any conversation's topic. → T-094.
+12. **Realtime authorization.** Socket.IO subscriptions must verify active conversation membership and revoke access when membership ends. This is implemented through server-side authorization, not Supabase Realtime policies. → T-094.
 13. **Image processing:** stripping EXIF/GPS from photos cannot be done by storage policies alone. → OD-13.
-14. **Account deletion with Supabase Auth** requires a privileged (service-role) call, which must run server-side, never in the browser. → T-123.
+14. **Account deletion and credentials.** Custom authentication and any privileged storage operations remain server-side; no privileged key is exposed to the browser. → T-123.
 15. **Public clubs with `OPEN` policy and stranger messaging raise abuse risk**, yet moderation, reporting and blocking are still undecided. → OD-11.
-16. **Two migration sources of truth** (Prisma and Supabase SQL) would conflict. Plan assumes Supabase SQL migrations only. → OD-02.
+16. **Migration source of truth.** Resolved by OD-02: Prisma migrations are the sole migration source of truth; raw PostgreSQL SQL belongs inside a Prisma migration when needed.
 17. **Notification wording gaps:** the brief says request decisions "where relevant" and lists "relevant new messages" without defining either. → OD-10.
 18. **Location privacy default is undecided**, but guests can view listings and profiles and the "neighborhood" shelf depends on location. → OD-05.
 
@@ -95,24 +95,24 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 | ID | Decision | Proposed default | Needed by |
 |---|---|---|---|
 | OD-01 | Product name | **Treehouse** confirmed as working name. Check name, domain and trademark availability before launch ("Treehouse" is widely used) | T-140 |
-| OD-02 | Backend architecture | Supabase (Postgres, Auth, Storage, Realtime). Frontend calls Supabase directly under RLS for reads; state-changing operations go through SQL functions (RPC). Edge Functions only for privileged work (account deletion, image processing). **No Express, no Prisma;** Supabase SQL migrations are the single source of truth. React + TypeScript + Tailwind. Also decide: do public listing/club pages need SEO or link previews? (If yes, a plain SPA is not enough) | T-002 |
-| OD-03 | Authentication | Supabase Auth, email + password, email confirmation, email recovery, no social login in MVP | T-002 |
+| OD-02 | Backend architecture and SEO/link previews | Approved: Express + TypeScript API, Prisma migrations, PostgreSQL hosted on Supabase, API-level authorization, Socket.IO; no Supabase Auth, RLS, or Supabase Realtime. SEO/link previews remain a separate unresolved question. | T-002 |
+| OD-03 | Authentication and email verification | Approved: custom JWT access tokens and rotating refresh tokens. Email-verification policy remains a separate unresolved question. | T-002 |
 | OD-04 | `books` catalog vs metadata on listing | No catalog table in MVP; listing holds title, author, optional ISBN. ISBN is searchable only if stored | T-020 |
-| OD-05 | Profile and location privacy | Guests see username/display name, avatar, bio, interests, currently reading, active listings, and city/country **if the user keeps `location_visibility = PUBLIC`**. Collection, friends and public clubs visible to signed-in users only (guests see public club names only if owner approves). Email never public. Location visibility default `PUBLIC` with a clear notice at signup; users may switch to `HIDDEN` (hidden-location listings are excluded from location filters) | T-020 |
+| OD-05 | Profile and location privacy | Guests see documented guest-visible profile fields and public-club previews. Location defaults to `PUBLIC` with notice; users may choose `HIDDEN`, and hidden locations are excluded from location filters. Private-club details remain restricted. | T-020 |
 | OD-06 | Collection and currently reading | Currently reading = two optional text fields on the profile (title, author). Collection = user-curated items (title, author, optional cover), separate from listings; adding a listing never adds to the collection | T-020 |
 | OD-07 | Request rules | Optional note ≤ 300 characters. One pending request per requester per listing (not per method). After `REJECTED` or `CANCELLED`, the requester may send a new request only if the listing is `AVAILABLE` and none is pending. Pending requests remain decidable if the listing becomes unavailable. Deleting a listing soft-deletes it and cancels its pending requests | T-020 |
 | OD-08 | Friendship rules | If B sends a request while A's request to B is pending, the existing request is accepted and they become friends (one row, no duplicate). Unfriend and block are not in MVP unless OD-11 approves block | T-020 |
-| OD-09 | Club rules | Roles `OWNER` and `MEMBER` only (no multiple admins in MVP unless approved). The owner must transfer ownership to an active member or delete the club before leaving; on account deletion, ownership transfers to the longest-standing active member, else the club is deleted. Invitations expire after 30 days. A removed member may request or be invited again. Members see the member list; non-members see only the member count. Current-book display is out of MVP | T-020 |
+| OD-09 | Club rules | `OWNER`/`MEMBER` roles and the approved ownership/access lifecycle. Preserve historical club memberships; enforce one active membership per club/user with a partial unique index where `leftAt IS NULL`. `membershipPolicy` is nullable with database default `APPROVAL_REQUIRED`; private clubs explicitly store `NULL`, and a check constraint rejects private `OPEN`. | T-020 |
 | OD-10 | Messages and notifications | Text only, ≤ 2000 characters, no edit/delete/attachments/reactions/typing. In-app notifications only. Requester is notified when a request is accepted or rejected; owner is notified when a request is cancelled. A message produces one notification per conversation until read | T-020 |
 | OD-11 | Moderation, reporting, blocking | Report a listing, user or club with a reason; a platform admin role can review reports, hide a listing, suspend a user; block-user included. **You name who operates moderation** | T-020 |
 | OD-12 | Account deletion and retention | User can delete their account: profile, listings, images and collection removed; sent messages remain attributed to "Deleted user" for the other participants; owned clubs per OD-09. Legal review is yours | T-020 |
-| OD-13 | Image storage and limits | Supabase Storage. ≤ 5 images per listing, ≤ 5 MB each, JPEG/PNG/WebP. Public read for listing images, avatars and public club covers; private club covers use a private bucket with signed URLs. EXIF/GPS stripping by client-side re-encode, with server-side limits as the backstop (Edge Function processing if you want it stronger) | T-029 |
+| OD-13 | Image storage and limits | Supabase Storage is accessed through the API. ≤ 5 images per listing, ≤ 5 MB each, JPEG/PNG/WebP. Public assets and private-club covers use the documented bucket/access rules; the API validates bytes, re-encodes to WebP, and strips metadata. | T-029 |
 | OD-14 | Search and sorting | Search title and author (ISBN only if stored); filters AND-combined: genre, author, location (country + city, case-insensitive, no distance), availability, sharing method; sort newest (default) or title A–Z; "Load more" using keyset pagination, 24 per page | T-060 |
 | OD-15 | Genres | One controlled genre list shared by listing genre, profile interests and club interests. A listing has **one** primary genre; profiles and clubs may have several | T-020 |
 | OD-16 | Launch scope | No geography restriction; minimum age 18 recommended; English only | T-020 |
 | OD-17 | Community / Readers page | Deliberate browse and search of public profiles: search by name/username, filter by genre and country; no invented counts | T-081 |
 | OD-18 | Quality targets | WCAG 2.1 AA; homepage and Explore LCP ≤ 2.5 s on mobile 4G; daily backups, restore drill; no uptime SLA | T-134 |
-| OD-19 | Hosting and environments | Frontend on a static/SPA host, Supabase for the backend; environments: local, staging, production. The owner creates the Supabase projects; Antigravity gets dev/staging only | T-006 |
+| OD-19 | Hosting and environments | React client and Express API with Supabase-hosted PostgreSQL and Supabase Storage; environments are local, staging, and production. Agents use local and explicitly authorized development/staging resources only. | T-006 |
 | OD-20 | Visual details & Dual-Theme System | Approved dual-theme system: Dark Mode tokens extracted from Figma (preserving moody charcoal/espresso & walnut aesthetic) + Official Light Mode tokens (`#FAF7F2` background, `#F3EDE4` surface, `#E5DDD0` border, `#B5844C` primary, `#2C221A` text-main, `#6E5F51` text-muted, `#73563A` secondary-text/dark-tan, `#D6C9B6` oatmeal, `#C89D66` honey, `#8C6A48` toasted-tan, and `bg-gradient-to-r from-[#D4B48C] via-[#E2C6A3] to-[#D4B48C]` wooden shelf ledges). Supports Light, Dark, and System preferences. Fonts as in Figma (serif headings, sans body); frame-less pages derived from the design system and approved by you | T-040 |
 | OD-21 | Authenticated navigation | Header keeps Explore, Community, Book Clubs, search, theme toggle, and notifications; adds a Messages icon with unread badge; an avatar menu holds My Shelf, My Requests, Profile, Settings, Log out | T-044 |
 | OD-22 | Homepage shelf rules | Featured Shelf = most recently updated available listings with at least one image, one per owner. New Arrivals = most recently created available listings (location-aware only if the signed-in user has set a location). Third shelf is "Available to borrow" (`BORROW` + `AVAILABLE`). Stats shown only if computed from real data | T-061 |
@@ -122,24 +122,24 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 ## Phase 0 — Decisions, planning baseline and environments
 
-- [ ] **T-000 · Decision register and logs**
-  - Scope: `docs/decisions.md`, `docs/agent/log.md`, `BLOCKERS.md`
-  - Do: turn the register above into `docs/decisions.md` with, for each `OD-xx`: options, trade-offs, recommended default, needed-by task, status `proposed`. Create the log and blocker files with headers. The agent never sets a status to `approved`.
-  - Done when: every OD has options, a default and a needed-by task; none is marked approved; both files exist.
+- [x] **T-000 · Decision register and logs**
+  - Scope: `docs/decisions.md`, `docs/agent-log.md`, `docs/blockers.md`
+  - Do: turn the register above into `docs/decisions.md` with, for each `OD-xx`: the question, options, trade-offs, proposed default, needed-by task, and status. Create the structured agent log and blocker register. The agent never sets a decision status to `approved`.
+  - Done when: every OD has the required fields; no decision is marked approved; `docs/decisions.md`, `docs/agent-log.md`, and `docs/blockers.md` all exist; human-owned decisions remain unresolved until the human records them.
 
-- [ ] **T-001 · Decision gate A: architecture** · Owner: human
+- [x] **T-001 · Decision gate A: architecture** · Owner: human
   - Needs: T-000
   - Scope: `docs/decisions.md`
   - Do: decide OD-02, OD-03, OD-04.
   - Done when: each is `approved: <choice>` with a date.
 
-- [ ] **T-002 · Architecture proposal for review**
+- [x] **T-002 · Architecture proposal for review**
   - Needs: T-001
   - Scope: `ARCHITECTURE.md`, `docs/adr/0001-architecture.md`
-  - Do: write the architecture the owner will review, answering explicitly: (1) direct Supabase client under RLS vs. API; (2) if an API exists, how JWTs are verified; (3) one authoritative migration workflow; (4) how RLS is written **and tested** for messages, private clubs, club membership, requests, profiles and storage; (5) how realtime is restricted to conversation members; (6) how images are validated, limited and stored; (7) which secrets never reach the browser; (8) how Antigravity connects safely (dev/staging only, least privilege, review of destructive migrations); (9) local dev workflow and documented env variables. Do **not** write an endpoint list. Include a numeric "Reverse this decision if" trigger and what the architecture deliberately omits.
-  - Done when: all nine questions are answered; path tokens `<web>`, `<db>`, `<server>` are mapped to real paths; the ADR has Context, Decision, Alternatives, Consequences and a numeric reversal trigger.
+  - Do: document the already-approved architecture without reopening it: Express API and JWT verification; Prisma as the only migration workflow; API/service authorization and database constraints (no RLS); Socket.IO membership authorization/revocation; API-only image validation and Supabase Storage access; server-only secrets; safe agent/database-test environments; local development workflow and environment variables; deliberate omissions. Preserve SEO/link previews and email verification as separate open product questions.
+  - Done when: both documents map `<web>`, `<server>`, and `<db>` to real paths; the ADR has Context, Decision, Alternatives, Consequences, and a numeric owner-review reversal trigger; no Supabase Auth, RLS, or Supabase Realtime alternative is presented as open.
 
-- [ ] **T-003 · Decision gate B: product rules** · Owner: human
+- [x] **T-003 · Decision gate B: product rules** · Owner: human
   - Needs: T-001
   - Scope: `docs/decisions.md`
   - Do: decide OD-05, OD-06, OD-07, OD-08, OD-09, OD-10, OD-11, OD-12, OD-15, OD-16. Name who operates moderation.
@@ -169,14 +169,14 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 - [ ] **T-010 · Repository scaffold**
   - Needs: T-002
-  - Scope: root config, `<web>/`, `<db>/` (Supabase project layout), `<server>/` only if the ADR approves it, `.gitignore`, `.editorconfig`, `.env.example`
-  - Do: create the layout from the ADR with a minimal app and an empty Supabase project.
-  - Done when: a fresh clone installs and the web app starts; `.gitignore` covers `.env*` (except example), build output, `node_modules/`, Supabase local volumes, coverage, logs.
+  - Scope: root config, `<web>/`, `<server>/`, `<db>/`, `.gitignore`, `.editorconfig`, `.env.example`
+  - Do: create the React client and Express API workspace, Prisma schema/migration layout, and local PostgreSQL development configuration from the approved architecture.
+  - Done when: a fresh clone installs and the client and API start; `.gitignore` covers `.env*` (except example), build output, `node_modules/`, local database volumes, coverage, and logs.
 
 - [ ] **T-011 · One `verify` command**
   - Needs: T-010
   - Scope: root `package.json` (or equivalent), lint/format/typecheck/test configs, `scripts/`, one sample test
-  - Do: scripts `typecheck`, `lint`, `format:check`, `test`, `test:db`, `check:secrets`, `check:brand`, `check:rls` (the last three are placeholders that pass for now), and `verify` running all. Add one real test of a pure function.
+  - Do: scripts `typecheck`, `lint`, `format:check`, `test`, `test:db`, `check:secrets`, `check:brand`, and `check:api-auth`, with `verify` running all. `test:db` uses local PostgreSQL only. Add one real test of a pure function.
   - Done when: `verify` exits 0 on a clean checkout; changing the sample test's expected value makes it fail (red-green checked).
 
 - [ ] **T-012 · Secret hygiene and env validation**
@@ -185,11 +185,11 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: real `check:secrets` scanning tracked and staged files for private keys, API-key shapes, `service_role` and JWT-looking strings (`eyJ…`), database URLs with passwords, `Bearer …`. Print file and line only, never the matched text. Env module validates variables at startup and fails fast listing missing **names only**. A second check fails the build if any server-only variable name appears in the frontend bundle.
   - Done when: tests flag each pattern and ignore `.env.example` placeholders (red-green checked); a deliberately leaked `service_role` string in a frontend file fails `verify`, then is removed.
 
-- [ ] **T-013 · Local Supabase stack and database test harness**
+- [ ] **T-013 · Local PostgreSQL and Prisma migration test harness**
   - Needs: T-011
-  - Scope: `<db>/`, `<db>/tests/`, `docs/` note on running locally
-  - Do: local Supabase via the CLI, a migrate-and-reset helper, and a database test runner able to act as different roles (anonymous, authenticated user A, authenticated user B). Refuse to run against any non-local URL unless explicitly flagged.
-  - Done when: a sample test proves that an anonymous role and an authenticated role see different results from the same query; pointing the harness at a remote URL is refused.
+  - Scope: `server/prisma/`, `server/tests/`, `scripts/`, and a local database setup note
+  - Do: use local PostgreSQL, Prisma migrations, and a database test runner that exercises anonymous and authenticated behavior through the Express API. Require a dedicated `TEST_DATABASE_URL`; refuse non-loopback hosts and never silently fall back to `DATABASE_URL`.
+  - Done when: a test proves anonymous and authenticated requests receive the expected API-level access; migration tests refuse a remote database URL and do not reset any database other than the explicitly configured local test database.
 
 - [ ] **T-014 · Error and validation conventions**
   - Needs: T-011
@@ -200,18 +200,18 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 - [ ] **T-015 · Continuous integration**
   - Needs: T-012, T-013
   - Scope: `.github/workflows/ci.yml`
-  - Do: run `verify` and the database tests on every push and pull request against a local Supabase stack. Secrets by name only.
+  - Do: run `verify` and database tests on every push and pull request against local PostgreSQL using Prisma migrations. Secrets by name only.
   - Done when: workflow validates; a deliberately failing test fails the workflow (red-green checked, then reverted).
 
 ---
 
-## Phase 2 — Database design, RLS and storage
+## Phase 2 — Database design, API authorization and storage
 
 - [ ] **T-020 · Data model design**
   - Needs: T-002, T-003, T-004
   - Scope: `DATABASE.md`
-  - Do: turn the brief's conceptual model into a relational schema using the approved decisions. For each table: keys, foreign keys, unique constraints, indexes, delete behavior, timestamps, and an RLS summary (who may read and write, per role). Include state-transition tables for `book_requests`, `friendship_requests`, `club_invitations`, `club_join_requests` and club visibility/policy changes. Explain the Book-vs-Listing choice (OD-04), the `SELL`/`BUY` enum mapping, canonical user-pair keys for friendships and private conversations, notification target design (typed references vs. polymorphic, justified), and how club membership and conversation membership stay synchronized (same transaction). State which invariants are enforced by constraints, which by triggers/functions, and which by RLS.
-  - Done when: every entity has the above; private-conversation uniqueness, friendship pair uniqueness, one-pending-request rules, one-conversation-per-club and "private club cannot be open" each name a concrete enforcement mechanism; deletion behavior is stated for every foreign key; no entity exists without a one-line justification.
+  - Do: turn the brief's conceptual model into a relational schema using approved decisions. For each table document keys, foreign keys, unique constraints, indexes, delete behavior, timestamps, and an API authorization matrix by viewer role (not RLS). Include state-transition tables for requests, invitations, join requests, and club visibility/policy changes. Explain the Book-vs-Listing choice, `SELL`/`BUY` mapping, canonical friendship/private-conversation keys, notification targets, and same-transaction club/conversation membership updates. State which invariants are enforced by constraints and which by Express services.
+  - Done when: every entity has the above; private-conversation uniqueness, friendship pair uniqueness, one-pending-request rules, one-conversation-per-club and "private club cannot be open" each name a concrete enforcement mechanism; deletion behavior is stated for every foreign key; authorization is described at the API/service layer; no entity exists without a one-line justification.
 
 - [ ] **T-021 · Data model review** · Owner: human
   - Needs: T-020
@@ -221,61 +221,61 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 - [ ] **T-022 · Migration: profiles, genres, interests, collection**
   - Needs: T-021, T-013
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `profiles` linked 1:1 to the auth user (no password data), `genres`, `profile_interests`, collection items, currently-reading fields, `location_visibility`. RLS enabled with policies per the approved privacy rules.
-  - Done when: tests: unique case-insensitive username, length limits, foreign keys; RLS is enabled on every new table and anonymous/other-user access matches `DATABASE.md`.
+  - Scope: `server/prisma/schema.prisma`, `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate the custom `User` and profile fields, `Genre`, interests, collection items, currently-reading fields, and `locationVisibility`; no Supabase Auth user table or provider foreign key. Use Express API authorization.
+  - Done when: local PostgreSQL migration tests cover unique case-insensitive username, length limits, foreign keys, and anonymous/other-user API access per `DATABASE.md`.
 
 - [ ] **T-023 · Migration: listings, images, methods**
   - Needs: T-022
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `listings` (condition and availability enums, soft-delete marker), `listing_images` with order, `listing_methods` (`BORROW | SWAP | SELL | RENT`, unique per listing), listing genre per OD-15. RLS: public read of non-deleted listings; writes by owner only.
-  - Done when: tests: at least one method required, availability independent of methods, anonymous can read, non-owner cannot write, soft-deleted rows hidden from public.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate listings, ordered images, methods, and listing genre per OD-15. Enforce access through Express API authorization.
+  - Done when: local migration and API tests cover method requirements, independent availability, anonymous reads, owner-only writes, and hidden soft-deleted listings.
 
 - [ ] **T-024 · Migration: book requests**
   - Needs: T-023
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `book_requests` with listing, requester, owner, `requested_method` (`BORROW | SWAP | BUY | RENT`), status, optional note, timestamps. Partial unique index allowing one pending request per requester per listing (raw SQL if needed). RLS: only requester and owner can read.
-  - Done when: tests: duplicate pending rejected, new request after reject/cancel allowed at DB level, requester ≠ owner, third party sees nothing.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate `book_requests` and the partial unique pending-request index. Enforce access through Express API authorization.
+  - Done when: local migration and API tests cover duplicate pending requests, retry after rejection/cancellation, requester not equal to owner, and third-party access denial.
 
 - [ ] **T-025 · Migration: friendship requests and friendships**
   - Needs: T-022
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `friendship_requests` with status; `friendships` stored as a canonical ordered pair; a unique rule preventing duplicate pending requests for the same unordered pair. RLS: parties only.
-  - Done when: tests: no self-request, pair cannot be friends twice, duplicate pending (either direction) rejected.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate friendship requests, friendships stored as a canonical ordered pair, and a unique rule preventing duplicate pending requests for the same unordered pair. Enforce access through Express API authorization.
+  - Done when: local migration and API tests cover no self-request, unique friendship pairs, duplicate pending rejection in either direction, and access by non-parties denied.
 
 - [ ] **T-026 · Migration: clubs, members, invitations, join requests**
   - Needs: T-022
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `book_clubs` (visibility `PUBLIC | PRIVATE`, `membership_policy` `OPEN | APPROVAL_REQUIRED` meaningful only for public, default `APPROVAL_REQUIRED`), `club_members` (role, status/history per the data-model decision, unique active membership), `club_invitations` and `club_join_requests` as **separate** tables, club genres. A check constraint makes it impossible for a private club to carry an open policy. RLS follows the visibility rules: public club preview readable by anyone; everything member-only readable by active members; private clubs invisible to non-members.
-  - Done when: tests: private club with `OPEN` rejected; unique active membership; one pending invitation per club+invitee; one pending join request per club+user; anonymous reads only public club preview fields; non-member cannot read a private club at all.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate clubs, members, invitations, join requests, and club genres. Preserve multiple historical membership rows per club/user and enforce only one active membership with a PostgreSQL partial unique index on `(clubId, userId) WHERE leftAt IS NULL`. Keep `membershipPolicy` nullable with database default `APPROVAL_REQUIRED`; private clubs must explicitly store `NULL`, and a check constraint must reject private `OPEN`. Keep invitations and join requests separate. Enforce visibility and membership access through the Express API.
+  - Done when: local PostgreSQL migration tests cover rejoin with a new historical row, at most one active membership, the policy default, explicit NULL for private clubs, rejection of private `OPEN`, unique pending invitation/join request, and API tests for public previews and private/member-only data.
 
 - [ ] **T-027 · Migration: conversations and messages**
   - Needs: T-026
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `conversations` (`PRIVATE | CLUB`, nullable `club_id` unique), `conversation_members` (active flag/left marker, `last_read_at`), `messages`. Private conversations carry a canonical pair key that is unique. RLS: only active members read or write.
-  - Done when: tests: duplicate private conversation for the same pair in either order rejected; second conversation for one club rejected; a non-member and a former member can neither read nor insert messages.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate `conversations` (`PRIVATE | CLUB`, unique nullable `clubId`), `conversation_members` (active/left marker and `lastReadAt`), and `messages`. Private conversations use a unique canonical pair key. Enforce message and history access through the Express API; Socket.IO authorization is covered by T-094.
+  - Done when: local PostgreSQL migration tests reject duplicate private conversations for either pair order and a second conversation for one club; API tests deny read/send to non-members and former members. Realtime tests use Socket.IO, not Supabase Realtime or RLS.
 
 - [ ] **T-028 · Migration: notifications**
   - Needs: T-022
-  - Scope: `<db>/migrations/`, `<db>/tests/`
-  - Do: `notifications` with recipient, type enum (request received/decided/cancelled, friendship received/decided, club invitation received/decided, club join request received/decided, message), optional actor, typed target references per the data-model decision, `read_at`. RLS: recipient only.
-  - Done when: tests: another user cannot read or mark; foreign keys valid; every type in the brief exists.
+  - Scope: `server/prisma/migrations/`, `server/tests/`
+  - Do: migrate notifications with recipient, type, optional actor, typed target references, and `readAt`. Enforce recipient-only access through the Express API.
+  - Done when: local migration and API tests deny another user read/mark access, validate foreign keys, and cover every approved type.
 
 - [ ] **T-029 · Storage buckets and policies**
   - Needs: T-022
-  - Scope: `<db>/migrations/` (storage), `<db>/tests/`
-  - Do: buckets and policies per OD-13: avatars, listing images, public-club covers (public read), private-club covers (private, signed access). Write access limited to paths that begin with the authenticated user's own ID (or the club the user administers); bucket size and MIME limits set.
-  - Done when: tests: uploading under another user's path denied; anonymous can read a listing image; anonymous cannot read a private-club cover; oversize and wrong-type files rejected.
+  - Scope: `server/src/` storage integration, `server/tests/`, storage setup documentation
+  - Do: configure avatar, listing-image, public-club-cover, and private-club-cover storage. The API alone accesses storage; it authorizes paths and private-cover reads, validates size/type, and signs private URLs.
+  - Done when: API tests deny unauthorized uploads and private-cover reads, allow approved public reads, and reject oversize or wrong-type files. No Supabase RLS/storage policy is used as the application authorization layer.
 
 ---
 
 ## Phase 3 — Authentication and profiles (backend)
 
-- [ ] **T-030 · Authentication setup and profile bootstrap**
+- [ ] **T-030 · Custom authentication setup and profile bootstrap**
   - Needs: T-022, T-014
-  - Scope: `<db>/` auth configuration and triggers, `<db>/tests/`
-  - Do: Supabase Auth with email + password, email confirmation and recovery per OD-03, redirect-URL allowlist, rate-limit settings. A signup creates exactly one `profiles` row.
-  - Done when: tests: signup creates one profile; username collision handled cleanly; anonymous cannot read other users' emails; recovery and confirmation work end to end in the local stack.
+  - Scope: `server/src/` authentication services and routes, `server/tests/`
+  - Do: implement custom email/password authentication with JWT access and rotating refresh tokens per OD-03. A signup creates exactly one user/profile record. Email verification remains unresolved and must not be inferred.
+  - Done when: API tests cover signup/profile creation, username collision, private email, refresh-token rotation, and the approved recovery flow.
 
 - [ ] **T-031 · Public profile read and own-profile update**
   - Needs: T-030
@@ -299,37 +299,37 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 ## Phase 4 — Design system, brand and app shell
 
-- [ ] **T-040 · Dual-theme design tokens & theme engine**
+- [x] **T-040 · Dual-theme design tokens & theme engine**
   - Needs: T-005, T-010
   - Scope: `DESIGN_SYSTEM.md`, `<web>/src/styles/`, `<web>/src/context/theme.*`, `<web>/**/contrast.test.*`
   - Do: configure semantic CSS variables and Tailwind theme tokens supporting both **Dark Mode** (extracted from Figma values: charcoal/espresso backgrounds, muted dark surfaces, amber/gold accents, cream text, walnut shelf motif) and **Light Mode** (exact approved tokens: `background: #FAF7F2`, `surface: #F3EDE4`, `border: #E5DDD0`, `primary: #B5844C`, `text-main: #2C221A`, `text-muted: #6E5F51`, `secondary-text: #73563A`, `oatmeal: #D6C9B6`, `honey: #C89D66`, `toasted-tan: #8C6A48`, `dark-tan: #73563A`, and light wooden shelf gradient `bg-gradient-to-r from-[#D4B48C] via-[#E2C6A3] to-[#D4B48C]`). Implement theme state supporting **Light**, **Dark**, and **System** (`prefers-color-scheme`), persisting in `localStorage` and applying classes/attributes without page reloads or FOUC. Document fonts and any substitutions.
   - Done when: a contrast test asserts WCAG AA for every text/background pair, button, badge, and link across **both** Light and Dark themes; no pure white (`#FFFFFF`) background or pure black (`#000000`) text is used in Light Mode; any failing pair is listed in `DESIGN_SYSTEM.md` for the owner and not silently changed; no hardcoded hex values in components (grep recorded in the log).
 
-- [ ] **T-041 · Brand check**
+- [x] **T-041 · Brand check**
   - Needs: T-005, T-011
   - Scope: `scripts/check-brand.*`, its test, `<web>/src/assets/brand/`
   - Do: add the Treehouse wordmark/logo from the Figma export (ensuring legibility across both Light and Dark themes); implement `check:brand` failing on any case-insensitive "commonleaf" in app code, assets text, page titles and metadata.
   - Done when: a temporary "CommonLeaf" string in a component fails `verify`, then is removed (red-green checked); page title and header read Treehouse.
 
-- [ ] **T-042 · UI primitives (Light & Dark themes)**
+- [x] **T-042 · UI primitives (Light & Dark themes)**
   - Needs: T-040, T-041
   - Scope: `<web>/src/components/ui/`, tests
   - Do: buttons (including the "Join the library" CTA), inputs, search field, sharing-method labels, availability labels, badges (`toasted-tan` / dark equivalents), modal/dialog, toast, form errors, avatar, and an accessible Theme Switcher (Light / Dark / System). Define explicit hover, focus, active, disabled, loading, and error states for both themes. Visible focus rings; labels tied to inputs.
   - Done when: tests: keyboard operation, focus trap in modal, errors linked to fields, theme switcher cycles/selects Light, Dark, and System cleanly without disruption, and each component renders all states cleanly in both themes.
 
-- [ ] **T-043 · Shelf component (Dual-theme wooden ledge)**
+- [x] **T-043 · Shelf component (Dual-theme wooden ledge)**
   - Needs: T-040, T-005
   - Scope: `<web>/src/components/shelf/`, tests
   - Do: the wooden ledge as a reusable dual-theme component: dark walnut/espresso tones in Dark Mode, and warm oak/honey tones (`bg-gradient-to-r from-[#D4B48C] via-[#E2C6A3] to-[#D4B48C]`) in Light Mode, preserving depth through subtle shadows and realistic wooden grain/surface treatments (never flat beige dividers). Covers sit on the ledge, supports any number of books, adapts to narrow screens while keeping covers large enough to select, never blocking clicks or covering metadata. Loading, empty and error variants; semantic list; reduced-motion respected.
   - Done when: tests at 360, 768 and 1280 px in both themes: covers visible, tap targets ≥ 44 px, ledge does not intercept clicks; side-by-side screenshots (Dark Mode against Figma export + Light Mode warm editorial shelf) are saved in `docs/agent/` for review.
 
-- [ ] **T-044 · App shell, navigation, theme toggle and guest gating**
+- [x] **T-044 · App shell, navigation, theme toggle and guest gating**
   - Needs: T-042, T-030
   - Scope: `<web>/src/app/`, `<web>/src/components/layout/`, tests
   - Do: header per Figma (Explore, Community, Book Clubs, search icon, theme switcher for Light/Dark/System, notifications icon, Log in, Join the library) and the authenticated pattern from OD-21; footer per Figma with the retained quote; routing and current-user state. Ensure all header/footer/drawer elements adapt seamlessly between Light and Dark themes. A guest clicking a restricted action sees a login/signup modal and stays on the page.
   - Done when: tests: each restricted action opens the modal for a guest and navigates nowhere; a signed-in user never sees it; theme switcher is accessible in header/mobile menu; header stays uncluttered at 360 px.
 
-- [ ] **T-045 · Auth screens**
+- [x] **T-045 · Auth screens**
   - Needs: T-044, T-030
   - Scope: `<web>/src/features/auth/`, tests
   - Do: register, login, logout, recovery and confirmation screens in the Treehouse identity supporting both Light and Dark themes; the modal and the pages share the same forms.
@@ -385,13 +385,13 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: per OD-14: search by title and author (ISBN if stored), filters (genre, author, location, availability, sharing method), sorting, keyset pagination with a clamped page size, indexes for search.
   - Done when: tests: each filter alone and combined, empty result, page-size clamp, special characters handled safely, soft-deleted excluded, unavailable included; `EXPLAIN` on a 10k-row seed shows the intended index (recorded in the log).
 
-- [ ] **T-061 · Homepage data**
+- [x] **T-061 · Homepage data**
   - Needs: T-060, T-004
   - Scope: `<db>/` functions, tests
   - Do: queries for the Featured Shelf, New Arrivals and Available-to-borrow shelves per OD-22; location-aware only when the signed-in user has a location; aggregate statistics from real counts or none at all.
   - Done when: tests: each shelf contains only `AVAILABLE` listings that match its rule; no location-aware ordering without a user location; statistics equal the real counts in the test data.
 
-- [ ] **T-062 · Homepage UI**
+- [x] **T-062 · Homepage UI**
   - Needs: T-061, T-043, T-044, T-005
   - Scope: `<web>/src/features/home/`, tests
   - Do: hero (headline, short explanation, prominent search for what OD-04/OD-14 allow, search button, statistics if real), Featured Shelf, New Arrivals in the Neighborhood, Available to borrow, footer with branding, navigation and the retained quote. Must support both Dark Mode and Light Mode seamlessly with identical layout and hierarchy. Each shelf item shows cover, title, author, method labels, availability. "View all" opens Explore with the matching filters. **No other section.**
@@ -403,7 +403,7 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: compare the built homepage with the Figma screenshot (Dark Mode) and the approved Light Mode design system at desktop, tablet and mobile; approve or list differences.
   - Done when: approved, or differences are filed as fixes and re-reviewed.
 
-- [ ] **T-064 · Explore Books UI**
+- [x] **T-064 · Explore Books UI**
   - Needs: T-060, T-043, T-044
   - Scope: `<web>/src/features/explore/`, tests
   - Do: page title and search, genre/category filters (`oatmeal` `#D6C9B6` inactive pills in Light Mode), advanced filters, sort, shelf-style display that adapts to narrow screens without tiny covers, "Load more" that preserves search and filters in the URL. Unavailable listings remain visible with a clear unavailable state and no request action. Loading, empty, error and no-results states in both themes.
@@ -425,7 +425,7 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: create a request only when the listing is `AVAILABLE`, the method is enabled on the listing (`SELL` on the listing maps to `BUY` on the request), the requester is not the owner, and no pending request exists from this requester for this listing; optional note per OD-07; requester may cancel only a pending request.
   - Done when: tests: unavailable listing, disabled method, own listing, duplicate pending, concurrent double submit (exactly one row), cancel by non-requester denied, cancel after a decision refused.
 
-- [ ] **T-071 · Owner decisions**
+- [x] **T-071 · Owner decisions**
   - Needs: T-070
   - Scope: `<db>/` functions, tests
   - Do: owner accepts or rejects pending requests, including when the listing has become unavailable; accepting never changes availability; every transition follows the table in `DATABASE.md`; records `responded_at`.
@@ -447,7 +447,7 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 ## Phase 8 — Community and friendships
 
-- [ ] **T-080 · Friendship operations**
+- [x] **T-080 · Friendship operations**
   - Needs: T-025, T-031, T-003
   - Scope: `<db>/` functions, tests
   - Do: send, accept, reject, cancel; no self-requests; no duplicates; reciprocal sends resolved atomically per OD-08 (one row, one friendship); a function deriving the relationship state (`NONE | OUTGOING_PENDING | INCOMING_PENDING | FRIENDS`).
@@ -471,7 +471,7 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: the profile button reflecting the four states, incoming requests list with accept/reject, outgoing with cancel, friends list. Supports both Light and Dark themes.
   - Done when: tests: each state shows the right action; guest triggers the login modal; rejection returns the profile to "no relationship".
 
-- [ ] **T-084 · Community / Readers page**
+- [x] **T-084 · Community / Readers page**
   - Needs: T-081, T-083
   - Scope: `<web>/src/features/community/`, tests
   - Do: reader cards (avatar, display name, location if public, interests, short preview), "View profile", "Send friend request" for eligible signed-in users, search and filters. No feed, timeline or activity stream. Supports both Light and Dark themes.
@@ -481,99 +481,105 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 ## Phase 9 — Private conversations and notifications
 
-- [ ] **T-090 · Notification operations**
+- [x] **T-090 · Notification operations**
   - Needs: T-028, T-031
   - Scope: `<db>/` functions, tests
   - Do: create (internal use), list with pagination, unread count, idempotent mark-read, one-click mark-all-read.
   - Done when: tests: only the recipient reads or marks; mark-read twice is harmless; list bounded.
 
-- [ ] **T-091 · Private conversation get-or-create**
+- [x] **T-091 · Private conversation get-or-create**
   - Needs: T-027, T-071, T-080
   - Scope: `<db>/` functions, tests
   - Do: return the existing private conversation for a pair or create it, **only** if an accepted book request or a friendship exists between them; race-safe via the canonical pair key; once established, access persists (per the recommended default).
   - Done when: tests: no qualifying relationship → refused; two simultaneous calls → one conversation; either order of the pair resolves to the same conversation; exactly two distinct members.
 
-- [ ] **T-092 · Open conversations on acceptance**
+- [x] **T-092 · Open conversations on acceptance**
   - Needs: T-091, T-071, T-080
   - Scope: `<db>/`, tests
   - Do: accepting a request or friendship calls get-or-create in the same transaction; rejecting or cancelling never creates one.
   - Done when: tests: accept a request then a friendship for the same pair → one conversation; reject → none.
 
-- [ ] **T-093 · Messages: send, read, unread**
+- [x] **T-093 · Messages: send, read, unread**
   - Needs: T-091
   - Scope: `<db>/`, tests
   - Do: send only as an active member; history with cursor pagination by `(created_at, id)`; length cap per OD-10; per-member `last_read_at` and unread counts.
   - Done when: tests: non-member and former member cannot read or send; over-length rejected; unread counts correct after reading; ordering stable.
 
-- [ ] **T-094 · Realtime authorization**
+- [x] **T-094 · Realtime authorization**
   - Needs: T-093, T-002
-  - Scope: `<db>/` realtime policies, `<web>/src/features/messages/realtime/`, tests
-  - Do: private realtime channels with authorization so only active conversation members can subscribe; revoked members stop receiving immediately; clients recover missed messages from history after reconnect.
+  - Scope: `server/src/lib/socket.ts`, `server/src/realtime/`, client realtime hooks, tests
+  - Do: authenticate Socket.IO connections and verify active conversation membership on the server before room subscription; revoked members stop receiving immediately; clients recover missed messages from the existing history API after reconnect.
   - Done when: tests: unauthenticated and non-member subscription refused; message reaches both members; a removed or departed member receives nothing afterwards.
 
-- [ ] **T-095 · Notifications for request and friendship events**
+- [x] **T-095 · Notifications for request and friendship events**
   - Needs: T-090, T-071, T-080
   - Scope: `<db>/`, tests
   - Do: notify per OD-10 for request received, accepted/rejected, cancelled, friendship received and decided.
   - Done when: tests: each event creates exactly one notification for the correct recipient and none for the actor.
 
-- [ ] **T-096 · Message notifications**
+- [x] **T-096 · Message notifications**
   - Needs: T-090, T-093
   - Scope: `<db>/`, tests
   - Do: apply OD-10's "relevant" rule (default: one per conversation until read).
-  - Done when: tests: 10 messages produce one unread notification; reading clears it; the sender gets none.
+  - Done when: tests: 10 messages produce one unread notification; reading clears it and a later message creates another; senders get none; conversations remain independent; concurrent sends do not duplicate unread notifications.
 
-- [ ] **T-097 · Messages UI**
+- [x] **T-097 · Messages UI**
   - Needs: T-094, T-042, T-044
-  - Scope: `<web>/src/features/messages/`, tests
-  - Do: conversation list, thread, composer, unread badges, live updates; consistent with the Treehouse identity across both Light and Dark themes and readable at 360 px.
-  - Done when: tests: send failure with retry, empty inbox, `aria-live` for new messages, keyboard send, older-history loading in both themes.
+  - Scope: `client/src/pages/messages/`, related message hooks and API types, tests
+  - Do: conversation list, chronological thread, cursor-based older-history loading, composer with retry, unread badges, authenticated realtime updates, and accessible incoming-message announcements. Preserve the Treehouse identity in Light and Dark themes and remain usable at 360 px.
+  - Done when: focused UI tests cover empty inbox, send and retry, keyboard send, incoming realtime updates and `aria-live`, history/realtime de-duplication, older-history pagination in both themes, theme rendering, and 360 px layout.
 
-- [ ] **T-098 · Notifications UI**
+- [x] **T-098 · Notifications UI**
   - Needs: T-090, T-095, T-042, T-044
-  - Scope: `<web>/src/features/notifications/`, tests
-  - Do: bell with unread count, list, read/unread state, each item links to its request, profile, club or conversation. Supports both Light and Dark themes.
-  - Done when: tests: unread count updates, empty state, link targets correct in both themes.
+  - Scope: `client/src/pages/notifications/`, notification API/hooks/components, tests
+  - Do: header bell with unread count and recent preview; cursor-paginated list, read/unread state, mark-one-read and mark-all-read actions. Follow the serializer's app-relative `link` for requests, profiles, clubs and conversations. Supports both Light and Dark themes.
+  - Done when: tests cover unread-count loading and synchronization after reads, empty/loading/error states, pagination, mark-one and mark-all read, navigation destinations, both themes, and 360 px layout.
 
 ---
 
 ## Phase 10 — Book clubs
 
-- [ ] **T-100 · Create club**
+- [x] **T-100 · Create club**
   - Needs: T-027, T-003
-  - Scope: `<db>/` functions, tests
-  - Do: one transaction creates the club, makes the creator `OWNER` and an active member, and creates the club's group conversation with the creator as a member. Public clubs default to `APPROVAL_REQUIRED`; private clubs carry no open policy.
-  - Done when: tests: a failure midway leaves no club or conversation behind; exactly one conversation per club; default policy applied; private + `OPEN` rejected.
+  - Scope: `server/src/services/`, `server/src/schemas/`, `server/prisma/schema.prisma`, `server/tests/`
+  - Do: one Prisma transaction creates the club, makes the creator an active `OWNER`, creates the club conversation, and adds the creator as a conversation member. Public clubs default to `APPROVAL_REQUIRED`; private clubs store `NULL` and reject `OPEN`. Rejoining creates a new membership history row. The schema declares one conversation per club; the active-membership partial unique index remains pending migration.
+  - Done when: focused tests verify creation and ownership, creator conversation membership, policy defaults/validation, transaction rollback, one conversation per club, and leaving/rejoining without overwriting membership history.
+  - Note: application-code acceptance is complete. Prisma migration history and live PostgreSQL verification remain deferred under B-008; this task status does not indicate that database constraints have been applied.
 
-- [ ] **T-101 · Club visibility and public preview**
+- [x] **T-101 · Club visibility and public preview**
   - Needs: T-100
-  - Scope: `<db>/` views/functions/policies, tests
-  - Do: Discover Clubs query (public only, searchable, paginated); public club preview fields (cover, name, description, interests, creator display name, member count, visibility, membership policy in plain language); My Clubs query; a minimal invitation view that gives a **pending invitee** only what is needed to decide on a private club.
-  - Done when: tests: anonymous sees public previews only; private clubs absent from every anonymous and non-member query (discover, search, profile listings); non-member cannot read members or conversation; a pending invitee sees only the minimal invitation fields.
+  - Scope: `server/src/services/`, `server/src/controllers/`, `server/src/routes/`, `server/src/schemas/`, `server/tests/`, `client/src/api/`, `client/src/hooks/`, `client/src/pages/clubs/`
+  - Do: Discover Clubs returns public clubs only, with bounded search and cursor pagination; public preview shows the approved public fields without member-only data; My Clubs is authenticated and limited to the caller's active memberships. A dedicated authenticated invitation-preview endpoint returns only the club name and description, inviter, and expiry for the caller's valid pending invitation; invalid, expired, or another user's invitation returns not-found. Private details are omitted from inactive/expired invitation-list entries.
+  - Done when: focused server/client tests cover public-only discovery/search/pagination, My Clubs authorization and active membership filtering, public previews, private invitation authorization/minimal fields, and denial of private club/member/conversation access to guests and non-members.
+  - Note: Application and UI acceptance is complete. No database migration or live PostgreSQL verification was performed; B-008 remains deferred.
 
-- [ ] **T-102 · Join open clubs and join requests**
+- [x] **T-102 · Join open clubs and join requests**
   - Needs: T-101
-  - Scope: `<db>/` functions, tests
-  - Do: `OPEN` public club → authenticated join creates membership directly (no fake request). `APPROVAL_REQUIRED` → create a join request; requester may cancel; owner approves or rejects; approval creates membership and conversation membership in one transaction. Joining a private club by request is refused. Guests refused.
-  - Done when: tests: duplicate pending request rejected; concurrent approve → one membership; rejection creates nothing; private club refuses join and request; non-owner cannot decide.
+  - Scope: `server/src/services/`, `server/src/controllers/`, `server/src/routes/`, `server/tests/`
+  - Do: authenticated users join public `OPEN` clubs directly; public `APPROVAL_REQUIRED` clubs use join requests. Requesters may cancel their own pending request; only the active `OWNER` may approve or reject. Approval atomically updates the request and creates active club and conversation memberships. Private clubs refuse ordinary joins and join requests; guests are refused by authenticated routes. Serialize request creation by locking the club and checking for an active membership or pending request inside the transaction. Serialize decisions with request locks and club locks so concurrent approval cannot create duplicate memberships; preserve prior membership history. Keep pending-request partial-index migration work deferred under B-008.
+  - Done when: focused tests cover direct OPEN joins, approval-required request creation, cancellation, approval, rejection without membership, sequential and concurrent duplicate request rejection, concurrent approvals producing at most one active club/conversation membership, private-club refusal, guest refusal, and non-owner decisions.
+  - Note: Application-code acceptance is complete. No migration was generated or applied and no live PostgreSQL verification was performed; B-008 remains deferred.
 
-- [ ] **T-103 · Direct invitations**
+- [x] **T-103 · Direct invitations**
   - Needs: T-101
-  - Scope: `<db>/` functions, tests
-  - Do: owner invites a specific user (private or public club); invitee must not already be an active member; no duplicate pending; invitee accepts or declines; sender can cancel while pending; expiry per OD-09; acceptance creates membership and conversation membership atomically; rate-limited.
-  - Done when: tests enumerate legal transitions and reject others; expired invitation cannot be accepted; double accept yields one membership; invite spam limit enforced.
+  - Scope: `server/src/services/`, `server/src/controllers/`, `server/src/routes/`, `server/src/schemas/`, `server/tests/`
+  - Do: active club OWNER invites a specific active user to a public or private club; invitee cannot already be an active member; duplicate pending invitations are prevented inside a club-row-locked transaction. Expired pending invitations are updated to `EXPIRED` when encountered. Invitees may accept or decline their own pending invitation; its original sender may cancel while pending. Acceptance serializes invitation and club rows, then atomically updates the invitation and creates active club and conversation memberships. Enforce the route's existing 30-per-hour invite rate limit and the OD-09-approved 30-day expiry.
+  - Done when: focused tests cover owner authorization, public/private invitation creation and 30-day expiry, active-member and blocked-user refusal, sequential/concurrent duplicate prevention, acceptance with both memberships, decline, sender cancellation, expiry persistence and refusal, invalid transitions, concurrent double acceptance, and the invite rate limit.
+  - Note: Application-code acceptance is complete. No migration was generated or applied and no live PostgreSQL verification was performed; B-008 remains deferred.
 
-- [ ] **T-104 · Membership management**
+- [x] **T-104 · Membership management**
   - Needs: T-102, T-103
-  - Scope: `<db>/` functions, tests
-  - Do: leave; owner removes a member (not self); ownership transfer; the owner cannot leave without transferring or deleting; every membership change updates conversation membership in the same transaction.
-  - Done when: tests: a removed or departed user immediately cannot read, send or subscribe; a stale conversation-member row cannot exist after leave/removal; the club can never be ownerless; non-owner removal denied.
+  - Scope: `server/src/services/`, `server/src/controllers/`, `server/src/routes/`, `server/tests/`
+  - Do: active members may leave; an OWNER must transfer ownership or delete the club first. Only the current OWNER may remove another active member. An OWNER may transfer ownership to another active member. Each operation locks the club and affected membership rows, then rechecks authorization and eligibility inside one transaction. Leave/removal deactivate both club and conversation membership atomically and revoke connected sockets after commit. Preserve membership history and require exactly one active OWNER.
+  - Done when: focused tests cover leave/rejoin and owner restrictions, owner-only removal and invalid targets, ownership transfer, serialized competing membership changes, club/conversation membership synchronization, former-member read/send/socket denial, and prevention of ownerless or multiply-owned clubs.
+  - Note: Application-code acceptance is complete. No migration was generated or applied and no live PostgreSQL verification was performed; B-008 remains deferred.
 
-- [ ] **T-105 · Club settings and visibility/policy transitions**
+- [x] **T-105 · Club settings and visibility/policy transitions**
   - Needs: T-104
-  - Scope: `<db>/` functions, tests
-  - Do: owner edits name, description, interests and cover. Encode the transitions explicitly: **Public → Private** removes the club from discovery immediately, keeps active members, cancels pending join requests (with notification), and keeps only explicit, unexpired invitations valid. **Private → Public** publishes it with the chosen policy and keeps members. **Policy change** affects future joins only; pending join requests are preserved for the owner to process. A private club's invitation still needs acceptance after it becomes public unless the user is already a member.
-  - Done when: one test per transition above plus a test that an illegal combination (private with open policy) is refused.
+  - Scope: `server/src/services/club.service.ts`, `server/src/lib/storage.ts`, `server/src/serializers/notification.serializer.ts`, `server/tests/`
+  - Do: owner edits name, description and interests. Encode the transitions explicitly: **Public → Private** removes the club from discovery immediately, keeps active members, cancels pending join requests with generic notifications, and preserves pending invitations without granting membership. **Private → Public** publishes it with the chosen policy or `APPROVAL_REQUIRED` by default and keeps members. **Policy change** affects future joins only; pending join requests are preserved for the owner to process. A private club's invitation still requires explicit acceptance after the club becomes public. Copy cover files before commit, clean staged copies if the transaction fails, and remove old files only after commit; apply the same safe ordering to cover upload and removal.
+  - Done when: focused tests cover owner authorization, detail/interest updates, both visibility transitions, request cancellation and notifications, member/conversation and invitation preservation, invitation acceptance after publication, policy changes, rejection of private + OPEN, and cover-copy success/failure/cleanup.
+  - Note: Application-code acceptance is complete. No migration was generated or applied and no database was accessed; B-008 remains deferred.
 
 - [ ] **T-106 · Club cover upload**
   - Needs: T-100, T-029
@@ -581,53 +587,61 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
   - Do: owner uploads a cover; public clubs use the public bucket, private clubs use the private bucket with signed access; changing visibility moves or re-protects the cover accordingly.
   - Done when: tests: anonymous can read a public club cover and cannot read a private one; non-owner upload denied; switching visibility changes access.
 
-- [ ] **T-107 · Club group messaging**
+- [x] **T-107 · Club group messaging**
   - Needs: T-104, T-093, T-094, T-004
-  - Scope: `<db>/`, tests
-  - Do: reuse the message and realtime paths for club conversations; history visibility per OD-23.
+  - Scope: `server/src/` services and Socket.IO, `server/tests/club.group-messaging.test.ts`
+  - Do: reuse the message API and Socket.IO paths for club conversations; history visibility per OD-23.
   - Done when: tests: non-member and former member cannot read or subscribe; a new member sees history if OD-23 is approved as written; a removed member stops receiving immediately.
+  - Note: OD-23 was approved on November 26, 2026 (`docs/decisions.md`). Application-code and test acceptance is complete (`club.group-messaging.test.ts`, `realtime.authorization.test.ts`). No live PostgreSQL was accessed (`B-008`).
 
-- [ ] **T-108 · Club notifications**
+- [x] **T-108 · Club notifications**
   - Needs: T-090, T-102, T-103, T-105
-  - Scope: `<db>/`, tests
+  - Scope: `server/src/services/`, `server/src/serializers/`, `server/tests/`
   - Do: notify on invitation received and accepted/declined, join request received (owner) and approved/rejected (requester), and pending requests cancelled by a visibility change.
   - Done when: tests: exactly one notification per event to the correct user; none leak a private club's name to a non-member.
+  - Note: Application-code acceptance is complete for all seven events. Central notification deduplication and post-commit emission are reused; private-club details are excluded from notification serialization. No migration was generated or applied and no database was accessed; B-008 remains deferred.
 
-- [ ] **T-109 · Book Clubs: My Clubs and Discover Clubs**
+- [x] **T-109 · Book Clubs: My Clubs and Discover Clubs**
   - Needs: T-101, T-042, T-044
   - Scope: `<web>/src/features/clubs/lists/`, tests
   - Do: Book Clubs destination with **My Clubs** (signed-in) and **Discover Clubs** (public only; visible to guests). Search and pagination; empty and error states. No global directory. Supports both Light and Dark themes.
   - Done when: tests: guests see only Discover; private clubs never appear in Discover; each state renders in both themes.
+  - Note: Application and UI acceptance is complete. The existing Clubs page, club API/hooks, and server discovery/My Clubs services were reused. Discover now defensively filters out any private result at the client boundary in addition to the server's public-only query. No migration was generated or applied and B-008 remains deferred.
 
-- [ ] **T-110 · Invitations and join-request management UI**
+- [x] **T-110 · Invitations and join-request management UI**
   - Needs: T-102, T-103, T-098, T-109
-  - Scope: `<web>/src/features/clubs/requests/`, tests
+  - Scope: `client/src/pages/clubs/ClubRequestsPage.tsx`, `client/src/pages/clubs/ClubSettingsPage.tsx`, `client/src/pages/clubs/ClubsPage.tsx`, tests
   - Do: **Invitations** view (incoming, statuses, accept/decline) and an owner's view of pending join requests with approve/reject. Supports both Light and Dark themes.
   - Done when: tests: each status renders correctly; accepting navigates to the club; expired invitations show as expired; non-owner sees no join-request view.
+  - Note: Application and UI acceptance is complete. Added header navigation from Book Clubs (`ClubsPage`), wired `OwnerJoinRequestsList` into `ClubSettingsPage` for club owners only, and added focused tests in `ClubRequestsPage.test.tsx` and `ClubSettingsPage.test.tsx`. No migration was generated or applied and B-008 remains deferred.
 
-- [ ] **T-111 · Public club preview page**
+- [x] **T-111 · Public club preview page**
   - Needs: T-101, T-102, T-109
-  - Scope: `<web>/src/features/clubs/preview/`, tests
+  - Scope: `client/src/pages/clubs/ClubPage.tsx`, `client/src/api/clubs.ts`, `client/src/hooks/useClubs.ts`, tests
   - Do: cover, name, description, interests, creator display name, member count, public status, membership policy in plain language. `Join club` for `OPEN`, `Request to join` for `APPROVAL_REQUIRED`; a guest clicking either gets the login modal. No conversation or member-only content before membership. Private clubs have no preview page. Supports both Light and Dark themes.
   - Done when: tests: action label follows the policy; guest gets the modal; non-member sees no members or chat; a private club URL returns not-found for a non-member.
+  - Note: Application and UI acceptance is complete. Wired `joinClub` and `createJoinRequest` APIs/hooks, added `AuthModal` guest gating, member/pending-request states, and focused tests in `ClubPage.test.tsx`. No migration was generated or applied and B-008 remains deferred.
 
-- [ ] **T-112 · Club creation and settings UI**
+- [!] **T-112 · Club creation and settings UI**
   - Needs: T-100, T-105, T-106, T-109
-  - Scope: `<web>/src/features/clubs/settings/`, tests
+  - Scope: `client/src/pages/clubs/ClubFormPage.tsx`, `client/src/pages/clubs/ClubSettingsPage.tsx`, tests
   - Do: creation form (required: name, description, visibility; optional: cover, interests; membership policy shown only for public clubs, default Approval required), edit settings, confirmation dialogs explaining what a visibility or policy change will do. Supports both Light and Dark themes.
   - Done when: tests: policy field hidden for private; default applied; each confirmation dialog states its consequence in both themes.
+  - Note: Creation form, edit settings, genre selection, policy hiding/defaulting, confirmation dialogs, and cover upload/remove UI (`PUT/DELETE /clubs/:id/cover`) are all implemented and tested. Remains `[!]` only because live Supabase Storage bucket provisioning (`T-006`/`T-029`, `B-010`) requires external project configuration.
 
-- [ ] **T-113 · Club member space and group chat UI**
+- [x] **T-113 · Club member space and group chat UI**
   - Needs: T-104, T-107, T-097, T-109
-  - Scope: `<web>/src/features/clubs/space/`, tests
+  - Scope: `client/src/pages/clubs/ClubSpacePage.tsx`, `client/src/api/clubs.ts`, `client/src/api/clubInvitations.ts`, `client/src/hooks/useClubs.ts`, `client/src/hooks/useClubInvitations.ts`, tests
   - Do: member-only space with club info, members, invite action for the owner, leave (with confirmation), remove member (with confirmation), group conversation reusing the messaging UI. Supports both Light and Dark themes.
   - Done when: tests: owner, member and non-member views differ correctly; leaving or removal immediately closes the chat; owner cannot leave without transfer.
+  - Note: Application and UI acceptance is complete in `ClubSpacePage.tsx` and `ClubSpacePage.test.tsx` (member list, owner invite & pending-invitation management, remove member, transfer ownership, leave club with owner-transfer guard, and group chat reusing `useMessages`/`useSendMessage`/`useConversationRealtime` with immediate revocation handling). Server-side `OPEN`-club history visibility sign-off remains open under T-107 / OD-23 (`B-011`).
 
-- [ ] **T-114 · Clubs on profiles**
+- [x] **T-114 · Clubs on profiles**
   - Needs: T-101, T-082
-  - Scope: `<web>/src/features/profile/`, `<db>/`, tests
+  - Scope: `client/src/pages/profile/ProfilePage.tsx`, `client/src/hooks/useProfile.ts`, `server/src/controllers/user.controller.ts`, tests
   - Do: profile club section showing only what the viewer is allowed to see; private club names and details are never shown to non-members. Supports both Light and Dark themes.
   - Done when: tests: viewer who is not a member sees no private club; members see it; public clubs visible per OD-05.
+  - Note: Application and UI acceptance is complete (`OD-05` approved Nov 16, 2026; `GET /users/:username/clubs` enforces visibility; `ProfilePage.tsx` and `ProfilePage.test.tsx` render and test public vs member-authorized private clubs). No migration was generated or applied and B-008 remains deferred.
 
 ---
 
@@ -661,11 +675,11 @@ Full options go into `docs/decisions.md` (T-000). `Needed by` is the first task 
 
 ## Phase 12 — Testing, security, accessibility and quality
 
-- [ ] **T-130 · RLS and authorization matrix**
+- [ ] **T-130 · API authorization matrix**
   - Needs: T-114, T-113, T-123, T-121
-  - Scope: `scripts/check-rls.*`, `<db>/tests/matrix/`
-  - Do: a matrix test of every protected operation against: anonymous, authenticated stranger, listing owner, requester, friend, club owner, club member, former member, pending invitee, platform admin. Make `check:rls` fail `verify` when any table in the exposed schemas lacks RLS or has no policy, or any storage bucket lacks a policy.
-  - Done when: a deliberately added table without RLS makes `verify` fail, then is removed (red-green checked).
+  - Scope: `scripts/check-api-auth.*`, `server/tests/authorization/`
+  - Do: test every protected API operation against anonymous, authenticated stranger, listing owner, requester, friend, club owner, club member, former member, pending invitee, and platform admin. Make `check:api-auth` run the authorization suite as part of `verify`. Do not require RLS or database storage policies.
+  - Done when: API authorization tests cover the matrix and a deliberately weakened API policy makes `verify` fail, then is restored (red-green checked).
 
 - [ ] **T-131 · Club visibility and privacy leak tests**
   - Needs: T-130

@@ -1,0 +1,535 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum LocationVisibility {
+  PUBLIC
+  HIDDEN
+}
+
+enum Condition {
+  NEW
+  LIKE_NEW
+  GOOD
+  FAIR
+  POOR
+}
+
+enum Availability {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+enum ListingMethod {
+  BORROW
+  SWAP
+  SELL
+  RENT
+}
+
+enum RequestMethod {
+  BORROW
+  SWAP
+  BUY
+  RENT
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum ClubVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum MembershipPolicy {
+  OPEN
+  APPROVAL_REQUIRED
+}
+
+enum ClubRole {
+  OWNER
+  MEMBER
+}
+
+enum ClubMemberStatus {
+  ACTIVE
+  LEFT
+  REMOVED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ConversationType {
+  PRIVATE
+  CLUB
+}
+
+enum NotificationType {
+  BOOK_REQUEST_RECEIVED
+  BOOK_REQUEST_ACCEPTED
+  BOOK_REQUEST_REJECTED
+  BOOK_REQUEST_CANCELLED
+  FRIEND_REQUEST_RECEIVED
+  FRIEND_REQUEST_ACCEPTED
+  FRIEND_REQUEST_REJECTED
+  CLUB_INVITATION_RECEIVED
+  CLUB_INVITATION_ACCEPTED
+  CLUB_INVITATION_DECLINED
+  CLUB_JOIN_REQUEST_RECEIVED
+  CLUB_JOIN_REQUEST_APPROVED
+  CLUB_JOIN_REQUEST_REJECTED
+  CLUB_JOIN_REQUEST_CANCELLED
+  MESSAGE
+}
+
+enum ReportTargetType {
+  LISTING
+  USER
+  CLUB
+}
+
+enum ReportReason {
+  SPAM
+  INAPPROPRIATE
+  HARASSMENT
+  FAKE_OR_MISLEADING
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportResolution {
+  NONE
+  LISTING_HIDDEN
+  USER_SUSPENDED
+}
+
+model User {
+  id                   String             @id @default(uuid()) @db.Uuid
+  username             String             @unique
+  displayName          String
+  email                String             @unique
+  passwordHash         String
+  bio                  String?
+  avatarPath           String?
+  city                 String?
+  cityNormalized       String?
+  country              String?
+  locationVisibility   LocationVisibility @default(PUBLIC)
+  currentReadingTitle  String?
+  currentReadingAuthor String?
+  role                 UserRole           @default(USER)
+  status               UserStatus         @default(ACTIVE)
+  ageConfirmedAt       DateTime
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  deletedAt            DateTime?
+
+  refreshTokens           RefreshToken[]
+  passwordResetTokens     PasswordResetToken[]
+  interests               UserInterest[]
+  collectionItems         CollectionItem[]
+  listings                Listing[]
+  sentBookRequests        BookRequest[]        @relation("Requester")
+  receivedBookRequests    BookRequest[]        @relation("Owner")
+  sentFriendRequests      FriendshipRequest[]  @relation("SentFriendRequests")
+  receivedFriendRequests  FriendshipRequest[]  @relation("ReceivedFriendRequests")
+  friendshipsLow          Friendship[]         @relation("FriendshipLow")
+  friendshipsHigh         Friendship[]         @relation("FriendshipHigh")
+  blocksMade              Block[]              @relation("Blocker")
+  blocksReceived          Block[]              @relation("Blocked")
+  clubsCreated            BookClub[]           @relation("ClubCreator")
+  clubMemberships         ClubMember[]
+  sentClubInvitations     ClubInvitation[]     @relation("ClubInviter")
+  receivedClubInvitations ClubInvitation[]     @relation("ClubInvitee")
+  clubJoinRequests        ClubJoinRequest[]    @relation("ClubJoinRequester")
+  conversationMemberships ConversationMember[]
+  messagesSent            Message[]
+  notificationsReceived   Notification[]       @relation("NotificationRecipient")
+  notificationsActed      Notification[]       @relation("NotificationActor")
+  reportsFiled            Report[]             @relation("Reporter")
+  reportsTargeted         Report[]             @relation("ReportedUser")
+  reportsResolved         Report[]             @relation("ReportResolver")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Genre {
+  id        Int    @id @default(autoincrement())
+  slug      String @unique
+  name      String @unique
+  sortOrder Int    @default(0)
+
+  userInterests UserInterest[]
+  listings      Listing[]
+  clubGenres    ClubGenre[]
+}
+
+model UserInterest {
+  userId  String @db.Uuid
+  genreId Int
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  genre Genre @relation(fields: [genreId], references: [id], onDelete: Restrict)
+
+  @@id([userId, genreId])
+}
+
+model CollectionItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  title     String
+  author    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Listing {
+  id           String       @id @default(uuid()) @db.Uuid
+  ownerId      String       @db.Uuid
+  title        String
+  author       String
+  isbn         String?
+  genreId      Int
+  description  String?
+  condition    Condition
+  availability Availability @default(AVAILABLE)
+  hiddenAt     DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  owner    User                    @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  genre    Genre                   @relation(fields: [genreId], references: [id], onDelete: Restrict)
+  images   ListingImage[]
+  methods  ListingMethodOffering[]
+  requests BookRequest[]
+  reports  Report[]
+
+  @@index([ownerId, deletedAt])
+  @@index([genreId])
+  @@index([availability, createdAt(sort: Desc)])
+  @@index([isbn])
+}
+
+model ListingImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  listingId String   @db.Uuid
+  path      String
+  thumbPath String
+  sortOrder Int
+  createdAt DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId, sortOrder])
+}
+
+model ListingMethodOffering {
+  listingId String        @db.Uuid
+  method    ListingMethod
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@id([listingId, method])
+  @@map("ListingMethodOffering")
+}
+
+model BookRequest {
+  id              String        @id @default(uuid()) @db.Uuid
+  listingId       String        @db.Uuid
+  requesterId     String        @db.Uuid
+  ownerId         String        @db.Uuid
+  requestedMethod RequestMethod
+  status          RequestStatus @default(PENDING)
+  note            String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  respondedAt     DateTime?
+
+  listing       Listing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  requester     User           @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict)
+  owner         User           @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([ownerId, status, createdAt(sort: Desc)])
+  @@index([requesterId, status, createdAt(sort: Desc)])
+  @@index([listingId])
+}
+
+model FriendshipRequest {
+  id          String        @id @default(uuid()) @db.Uuid
+  senderId    String        @db.Uuid
+  recipientId String        @db.Uuid
+  status      RequestStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  respondedAt DateTime?
+
+  sender        User           @relation("SentFriendRequests", fields: [senderId], references: [id], onDelete: Restrict)
+  recipient     User           @relation("ReceivedFriendRequests", fields: [recipientId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([recipientId, status])
+  @@index([senderId, status])
+}
+
+model Friendship {
+  id         String   @id @default(uuid()) @db.Uuid
+  userLowId  String   @db.Uuid
+  userHighId String   @db.Uuid
+  createdAt  DateTime @default(now())
+
+  userLow  User @relation("FriendshipLow", fields: [userLowId], references: [id], onDelete: Restrict)
+  userHigh User @relation("FriendshipHigh", fields: [userHighId], references: [id], onDelete: Restrict)
+
+  @@unique([userLowId, userHighId])
+}
+
+model Block {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model BookClub {
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String
+  description      String
+  coverPath        String?
+  visibility       ClubVisibility
+  membershipPolicy MembershipPolicy? @default(APPROVAL_REQUIRED)
+  creatorId        String            @db.Uuid
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  creator      User              @relation("ClubCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  genres       ClubGenre[]
+  members      ClubMember[]
+  invitations  ClubInvitation[]
+  joinRequests ClubJoinRequest[]
+  conversation Conversation?
+  reports      Report[]
+
+  @@index([visibility, createdAt(sort: Desc)])
+}
+
+model ClubGenre {
+  clubId  String @db.Uuid
+  genreId Int
+
+  club  BookClub @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  genre Genre    @relation(fields: [genreId], references: [id], onDelete: Restrict)
+
+  @@id([clubId, genreId])
+}
+
+model ClubMember {
+  id       String           @id @default(uuid()) @db.Uuid
+  clubId   String           @db.Uuid
+  userId   String           @db.Uuid
+  role     ClubRole         @default(MEMBER)
+  status   ClubMemberStatus @default(ACTIVE)
+  joinedAt DateTime         @default(now())
+  leftAt   DateTime?
+
+  club BookClub @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([clubId, userId])
+  @@index([userId, status])
+}
+
+model ClubInvitation {
+  id          String           @id @default(uuid()) @db.Uuid
+  clubId      String           @db.Uuid
+  inviterId   String           @db.Uuid
+  inviteeId   String           @db.Uuid
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  respondedAt DateTime?
+
+  club          BookClub       @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  inviter       User           @relation("ClubInviter", fields: [inviterId], references: [id], onDelete: Restrict)
+  invitee       User           @relation("ClubInvitee", fields: [inviteeId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([inviteeId, status])
+}
+
+model ClubJoinRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  clubId      String            @db.Uuid
+  requesterId String            @db.Uuid
+  status      JoinRequestStatus @default(PENDING)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  respondedAt DateTime?
+
+  club          BookClub       @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  requester     User           @relation("ClubJoinRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([clubId, status])
+}
+
+model Conversation {
+  id        String           @id @default(uuid()) @db.Uuid
+  type      ConversationType
+  pairKey   String?          @unique
+  clubId    String?          @unique @db.Uuid
+  createdAt DateTime         @default(now())
+
+  club          BookClub?            @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  members       ConversationMember[]
+  messages      Message[]
+  notifications Notification[]
+}
+
+model ConversationMember {
+  conversationId String    @db.Uuid
+  userId         String    @db.Uuid
+  joinedAt       DateTime  @default(now())
+  leftAt         DateTime?
+  lastReadAt     DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([conversationId, userId])
+  @@index([userId, leftAt])
+}
+
+model Message {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @db.Uuid
+  senderId       String?  @db.Uuid
+  body           String
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User?        @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model Notification {
+  id                String           @id @default(uuid()) @db.Uuid
+  recipientId       String           @db.Uuid
+  type              NotificationType
+  actorId           String?          @db.Uuid
+  bookRequestId     String?          @db.Uuid
+  friendRequestId   String?          @db.Uuid
+  clubId            String?          @db.Uuid
+  clubInvitationId  String?          @db.Uuid
+  clubJoinRequestId String?          @db.Uuid
+  conversationId    String?          @db.Uuid
+  readAt            DateTime?
+  createdAt         DateTime         @default(now())
+
+  recipient       User               @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor           User?              @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  bookRequest     BookRequest?       @relation(fields: [bookRequestId], references: [id], onDelete: Cascade)
+  friendRequest   FriendshipRequest? @relation(fields: [friendRequestId], references: [id], onDelete: Cascade)
+  clubInvitation  ClubInvitation?    @relation(fields: [clubInvitationId], references: [id], onDelete: Cascade)
+  clubJoinRequest ClubJoinRequest?   @relation(fields: [clubJoinRequestId], references: [id], onDelete: Cascade)
+  conversation    Conversation?      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt(sort: Desc)])
+}
+
+model Report {
+  id           String           @id @default(uuid()) @db.Uuid
+  reporterId   String           @db.Uuid
+  targetType   ReportTargetType
+  listingId    String?          @db.Uuid
+  targetUserId String?          @db.Uuid
+  clubId       String?          @db.Uuid
+  reason       ReportReason
+  details      String?
+  status       ReportStatus     @default(OPEN)
+  resolution   ReportResolution @default(NONE)
+  resolvedById String?          @db.Uuid
+  resolvedAt   DateTime?
+  createdAt    DateTime         @default(now())
+
+  reporter     User      @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser User?     @relation("ReportedUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  listing      Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  club         BookClub? @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  resolvedBy   User?     @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+}
