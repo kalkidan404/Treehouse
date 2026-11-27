@@ -6,9 +6,20 @@ export interface TxContext {
   afterCommit: (hook: () => void | Promise<void>) => void;
 }
 
+export interface TransactionOptions {
+  maxWait?: number;
+  timeout?: number;
+}
+
+const DEFAULT_TRANSACTION_OPTIONS: Required<TransactionOptions> = {
+  maxWait: 5000,
+  timeout: 10000,
+};
+
 export async function withTransaction<T>(
   fn: (tx: Prisma.TransactionClient, ctx: TxContext) => Promise<T>,
-  client: PrismaClient = prisma
+  client: PrismaClient = prisma,
+  options?: TransactionOptions
 ): Promise<T> {
   const afterCommitHooks: Array<() => void | Promise<void>> = [];
 
@@ -19,9 +30,15 @@ export async function withTransaction<T>(
   };
 
   try {
-    const result = await client.$transaction(async (tx) => {
-      return await fn(tx, ctx);
-    });
+    const result = await client.$transaction(
+      async (tx) => {
+        return await fn(tx, ctx);
+      },
+      {
+        maxWait: options?.maxWait ?? DEFAULT_TRANSACTION_OPTIONS.maxWait,
+        timeout: options?.timeout ?? DEFAULT_TRANSACTION_OPTIONS.timeout,
+      }
+    );
 
     // Execute afterCommit hooks safely after the transaction committed
     for (const hook of afterCommitHooks) {

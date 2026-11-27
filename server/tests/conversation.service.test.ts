@@ -280,4 +280,45 @@ describe('private conversation get-or-create', () => {
     });
     expect(mocks.isEligibleForPrivateConversation).not.toHaveBeenCalled();
   });
+
+  it('supports lean idOnly + skipEligibilityCheck for trusted internal callers while still validating pair integrity and scheduling afterCommit', async () => {
+    const afterCommitHooks: Array<() => void | Promise<void>> = [];
+    const context = { afterCommit: (hook: () => void | Promise<void>) => afterCommitHooks.push(hook) };
+
+    const result = await getOrCreatePrivateConversationInTransaction(
+      mocks.tx as never,
+      context,
+      USER_A,
+      USER_B,
+      { skipEligibilityCheck: true, idOnly: true }
+    );
+
+    expect(result).toEqual({ id: CONVERSATION_ID });
+    expect(mocks.isEligibleForPrivateConversation).not.toHaveBeenCalled();
+    expect(mocks.serializeConversationSummary).not.toHaveBeenCalled();
+    expect(mocks.tx.conversation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: {
+          id: true,
+          type: true,
+          members: { select: { userId: true, leftAt: true } },
+        },
+      })
+    );
+    for (const hook of afterCommitHooks) await hook();
+    expect(mocks.joinUserToConversation).toHaveBeenCalledWith(USER_A, CONVERSATION_ID);
+    expect(mocks.joinUserToConversation).toHaveBeenCalledWith(USER_B, CONVERSATION_ID);
+  });
+
+  it('always runs eligibility checks for ordinary getOrCreatePrivateConversation callers', async () => {
+    mocks.isEligibleForPrivateConversation.mockResolvedValueOnce(false);
+    mocks.isBlockedBetween.mockResolvedValueOnce(false);
+
+    await expect(getOrCreatePrivateConversation(USER_A, USER_B)).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'NOT_ELIGIBLE',
+    });
+    expect(mocks.isEligibleForPrivateConversation).toHaveBeenCalledTimes(1);
+    expect(mocks.tx.conversation.findUnique).not.toHaveBeenCalled();
+  });
 });

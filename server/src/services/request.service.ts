@@ -246,10 +246,11 @@ export async function acceptBookRequest(requestId: string, ownerId: string): Pro
 
       const req = await tx.bookRequest.findUnique({
         where: { id: requestId },
-        include: {
-          listing: { include: { images: { orderBy: { sortOrder: 'asc' }, take: 1 } } },
-          requester: { select: { id: true, username: true, displayName: true, avatarPath: true } },
-          owner: { select: { id: true, username: true, displayName: true, avatarPath: true } },
+        select: {
+          id: true,
+          ownerId: true,
+          requesterId: true,
+          status: true,
         },
       });
 
@@ -261,7 +262,7 @@ export async function acceptBookRequest(requestId: string, ownerId: string): Pro
         throw new ApiError(409, 'NOT_PENDING', 'Request is no longer pending.');
       }
 
-      if (await isBlockedBetween(ownerId, req.requesterId)) {
+      if (await isBlockedBetween(ownerId, req.requesterId, tx)) {
         throw new ApiError(403, 'BLOCKED', 'Cannot accept a request from a blocked member.');
       }
 
@@ -279,7 +280,8 @@ export async function acceptBookRequest(requestId: string, ownerId: string): Pro
         tx,
         ctx,
         ownerId,
-        req.requesterId
+        req.requesterId,
+        { skipEligibilityCheck: true, idOnly: true }
       );
 
       await notify(tx, ctx, {

@@ -26,9 +26,28 @@ const privateConversationInclude = {
   },
 } satisfies Prisma.ConversationInclude;
 
+const privateConversationIdSelect = {
+  id: true,
+  type: true,
+  members: { select: { userId: true, leftAt: true } },
+} satisfies Prisma.ConversationSelect;
+
 type PrivateConversation = Prisma.ConversationGetPayload<{
   include: typeof privateConversationInclude;
 }>;
+
+export interface GetOrCreatePrivateConversationOptions {
+  /**
+   * Trusted internal callers that already verified non-blocked state and
+   * recorded an accepted request or friendship in the same transaction may
+   * skip redundant eligibility queries.
+   */
+  skipEligibilityCheck?: boolean;
+  /**
+   * Return only `{ id }` without loading member profiles or the latest message.
+   */
+  idOnly?: boolean;
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const DEFAULT_MESSAGE_PAGE_SIZE = 24;
@@ -64,7 +83,7 @@ function canonicalPair(userAId: string, userBId: string) {
 }
 
 function assertPrivateConversationPair(
-  conversation: PrivateConversation,
+  conversation: { type: ConversationType; members: Array<{ userId: string }> },
   userAId: string,
   userBId: string
 ): void {
@@ -88,25 +107,51 @@ export async function getOrCreatePrivateConversationInTransaction(
   tx: Prisma.TransactionClient,
   ctx: TxContext,
   userAId: string,
-  userBId: string
-): Promise<ConversationSummaryDTO> {
+  userBId: string,
+  options: GetOrCreatePrivateConversationOptions & { idOnly: true }
+): Promise<{ id: string }>;
+export async function getOrCreatePrivateConversationInTransaction(
+  tx: Prisma.TransactionClient,
+  ctx: TxContext,
+  userAId: string,
+  userBId: string,
+  options?: GetOrCreatePrivateConversationOptions
+): Promise<ConversationSummaryDTO>;
+export async function getOrCreatePrivateConversationInTransaction(
+  tx: Prisma.TransactionClient,
+  ctx: TxContext,
+  userAId: string,
+  userBId: string,
+  options?: GetOrCreatePrivateConversationOptions
+): Promise<ConversationSummaryDTO | { id: string }> {
   const { firstUserId, secondUserId, lowId, highId, pairKey } = canonicalPair(userAId, userBId);
-  const eligible = await isEligibleForPrivateConversation(firstUserId, secondUserId, tx);
-  if (!eligible) {
-    if (await isBlockedBetween(firstUserId, secondUserId, tx)) {
-      throw new ApiError(403, 'BLOCKED', 'Messaging is unavailable between blocked users.');
+
+  if (!options?.skipEligibilityCheck) {
+    const eligible = await isEligibleForPrivateConversation(firstUserId, secondUserId, tx);
+    if (!eligible) {
+      if (await isBlockedBetween(firstUserId, secondUserId, tx)) {
+        throw new ApiError(403, 'BLOCKED', 'Messaging is unavailable between blocked users.');
+      }
+      throw new ApiError(
+        403,
+        'NOT_ELIGIBLE',
+        'Messaging unlocks only after a book request or friendship is accepted.'
+      );
     }
-    throw new ApiError(
-      403,
-      'NOT_ELIGIBLE',
-      'Messaging unlocks only after a book request or friendship is accepted.'
-    );
   }
 
-  let conversation = await tx.conversation.findUnique({
-    where: { pairKey },
-    include: privateConversationInclude,
-  });
+  let conversation:
+    | PrivateConversation
+    | Prisma.ConversationGetPayload<{ select: typeof privateConversationIdSelect }>
+    | null = options?.idOnly
+    ? await tx.conversation.findUnique({
+        where: { pairKey },
+        select: privateConversationIdSelect,
+      })
+    : await tx.conversation.findUnique({
+        where: { pairKey },
+        include: privateConversationInclude,
+      });
 
   if (conversation) {
     assertPrivateConversationPair(conversation, firstUserId, secondUserId);
@@ -120,25 +165,41 @@ export async function getOrCreatePrivateConversationInTransaction(
       }
     }
   } else {
-    conversation = await tx.conversation.create({
-      data: {
-        type: ConversationType.PRIVATE,
-        pairKey,
-        members: {
-          create: [{ userId: lowId }, { userId: highId }],
-        },
-      },
-      include: privateConversationInclude,
-    });
+    conversation = options?.idOnly
+      ? await tx.conversation.create({
+          data: {
+            type: ConversationType.PRIVATE,
+            pairKey,
+            members: {
+              create: [{ userId: lowId }, { userId: highId }],
+            },
+          },
+          select: privateConversationIdSelect,
+        })
+      : await tx.conversation.create({
+          data: {
+            type: ConversationType.PRIVATE,
+            pairKey,
+            members: {
+              create: [{ userId: lowId }, { userId: highId }],
+            },
+          },
+          include: privateConversationInclude,
+        });
     assertPrivateConversationPair(conversation, firstUserId, secondUserId);
   }
 
+  const conversationId = conversation.id;
   ctx.afterCommit(() => {
-    joinUserToConversation(firstUserId, conversation.id);
-    joinUserToConversation(secondUserId, conversation.id);
+    joinUserToConversation(firstUserId, conversationId);
+    joinUserToConversation(secondUserId, conversationId);
   });
 
-  return serializeConversationSummary(conversation, firstUserId);
+  if (options?.idOnly) {
+    return { id: conversationId };
+  }
+
+  return serializeConversationSummary(conversation as PrivateConversation, firstUserId);
 }
 
 export async function withPrivateConversationConflictRetry<T>(

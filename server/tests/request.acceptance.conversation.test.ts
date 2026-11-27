@@ -12,7 +12,14 @@ const state = vi.hoisted(() => ({
     owner: { id: string; username: string; displayName: string; avatarPath: null };
   },
   transaction: null as object | null,
-  conversationCalls: [] as Array<{ tx: object; ownerId: string; requesterId: string }>,
+  conversationCalls: [] as Array<{
+    tx: object;
+    ownerId: string;
+    requesterId: string;
+    options?: unknown;
+  }>,
+  findUniqueArgs: [] as Array<unknown>,
+  blockCalls: [] as Array<{ userA: string; userB: string; client: unknown }>,
   conversationError: null as Error | null,
   notifications: [] as Array<{ type: string }>,
 }));
@@ -22,7 +29,10 @@ vi.mock('../src/lib/tx.js', () => ({
   withTransaction: async (callback: (tx: object, context: object) => Promise<unknown>) => {
     const tx = {
       bookRequest: {
-        findUnique: async () => state.request,
+        findUnique: async (args: unknown) => {
+          state.findUniqueArgs.push(args);
+          return state.request;
+        },
         update: async ({ data }: { data: { status: RequestStatus } }) => {
           if (!state.request) throw new Error('Missing request fixture.');
           state.request.status = data.status;
@@ -44,7 +54,10 @@ vi.mock('../src/lib/tx.js', () => ({
   lockRow: vi.fn(),
 }));
 vi.mock('../src/policies/block.policy.js', () => ({
-  isBlockedBetween: vi.fn(async () => false),
+  isBlockedBetween: vi.fn(async (userA: string, userB: string, client?: unknown) => {
+    state.blockCalls.push({ userA, userB, client });
+    return false;
+  }),
 }));
 vi.mock('../src/services/notification.service.js', () => ({
   notify: vi.fn(async (_tx: unknown, _context: unknown, notification: { type: string }) => {
@@ -53,8 +66,14 @@ vi.mock('../src/services/notification.service.js', () => ({
 }));
 vi.mock('../src/services/conversation.service.js', () => ({
   getOrCreatePrivateConversationInTransaction: vi.fn(
-    async (tx: object, _context: object, ownerId: string, requesterId: string) => {
-      state.conversationCalls.push({ tx, ownerId, requesterId });
+    async (
+      tx: object,
+      _context: object,
+      ownerId: string,
+      requesterId: string,
+      options?: unknown
+    ) => {
+      state.conversationCalls.push({ tx, ownerId, requesterId, options });
       if (state.conversationError) throw state.conversationError;
       return { id: 'conversation-id' };
     }
@@ -93,6 +112,8 @@ describe('book request conversation acceptance', () => {
     };
     state.transaction = null;
     state.conversationCalls = [];
+    state.findUniqueArgs = [];
+    state.blockCalls = [];
     state.conversationError = null;
     state.notifications = [];
   });
@@ -102,8 +123,20 @@ describe('book request conversation acceptance', () => {
 
     expect(result.conversationId).toBe('conversation-id');
     expect(state.request?.status).toBe(RequestStatus.ACCEPTED);
+    expect(state.findUniqueArgs[0]).toEqual({
+      where: { id: REQUEST_ID },
+      select: { id: true, ownerId: true, requesterId: true, status: true },
+    });
+    expect(state.blockCalls).toEqual([
+      { userA: OWNER_ID, userB: REQUESTER_ID, client: state.transaction },
+    ]);
     expect(state.conversationCalls).toEqual([
-      { tx: state.transaction, ownerId: OWNER_ID, requesterId: REQUESTER_ID },
+      {
+        tx: state.transaction,
+        ownerId: OWNER_ID,
+        requesterId: REQUESTER_ID,
+        options: { skipEligibilityCheck: true, idOnly: true },
+      },
     ]);
   });
 
