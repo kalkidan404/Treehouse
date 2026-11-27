@@ -6,6 +6,7 @@ import { useHome } from '../../hooks/useHome';
 import { useAuth } from '../../context/AuthContext';
 import { Shelf } from '../../components/common/Shelf';
 import { SearchField } from '../../components/common/SearchField';
+import { HeroLibraryIllustration } from '../../components/home/HeroLibraryIllustration';
 import { ROUTES } from '../../constants';
 
 // ── Stats counter format ──────────────────────────────────────────────────────
@@ -46,7 +47,7 @@ export default function HomePage() {
         className={clsx(
           'relative overflow-hidden',
           'bg-[var(--background)]',
-          'pt-16 pb-20 px-4 sm:px-6 lg:px-8'
+          'py-12 sm:py-16 lg:py-20 px-4 sm:px-6 lg:px-8'
         )}
         aria-labelledby="hero-heading"
       >
@@ -55,70 +56,78 @@ export default function HomePage() {
         {/* Architectural stripes */}
         <div className="hero-stripes absolute inset-0 pointer-events-none" aria-hidden="true" />
 
-        <div className="relative z-10 max-w-2xl mx-auto text-center flex flex-col items-center gap-6">
-          {/* Wordmark icon */}
-          <div className="flex items-center justify-center w-14 h-14 rounded-full bg-[var(--surface)] border border-[var(--border-strong)] shadow-lamp">
-            <BookOpen size={26} className="text-[var(--primary)]" aria-hidden="true" />
-          </div>
-
-          {/* Headline */}
-          <div className="flex flex-col gap-3">
-            <h1
-              id="hero-heading"
-              className="font-serif text-4xl sm:text-5xl lg:text-6xl text-[var(--text-main)] leading-tight"
-            >
-              Good books deserve
-              <br />
-              <span className="text-[var(--primary)]">another chapter.</span>
-            </h1>
-            <p className="text-base sm:text-lg text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
-              Discover books on people's shelves near you. Share yours with readers
-              who'll love them.
-            </p>
-          </div>
-
-          {/* Search */}
-          <div className="w-full max-w-lg">
-            <SearchField
-              onSearch={handleSearch}
-              size="lg"
-              className="shadow-lamp"
-              aria-label="Search books on Treehouse"
-            />
-          </div>
-
-          {/* Stats — only shown when real data is available */}
-          {showStats && (
-            <div className="flex items-center gap-6 sm:gap-10 mt-2">
-              {stats.booksListed > 0 && (
-                <StatPill value={formatStat(stats.booksListed)} label="books listed" />
-              )}
-              {stats.readers > 0 && (
-                <StatPill value={formatStat(stats.readers)} label="readers" />
-              )}
-              {stats.clubs > 0 && (
-                <StatPill value={formatStat(stats.clubs)} label="book clubs" />
-              )}
+        <div className="relative z-10 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-center">
+          {/* Left on desktop: Hero copy, search, stats, and CTAs */}
+          <div className="min-w-0 order-2 lg:order-1 flex flex-col items-center text-center lg:items-start lg:text-left gap-6">
+            {/* Wordmark icon */}
+            <div className="flex items-center justify-center w-14 h-14 rounded-full bg-[var(--surface)] border border-[var(--border-strong)] shadow-lamp">
+              <BookOpen size={26} className="text-[var(--primary)]" aria-hidden="true" />
             </div>
-          )}
 
-          {/* Guest CTA */}
-          {!user && (
-            <div className="flex items-center gap-3 mt-2">
-              <Link
-                to={ROUTES.REGISTER}
-                className="btn-primary h-10 px-6 rounded-md inline-flex items-center text-sm"
+            {/* Headline */}
+            <div className="flex flex-col gap-3">
+              <h1
+                id="hero-heading"
+                className="font-serif text-4xl sm:text-5xl lg:text-6xl text-[var(--text-main)] leading-tight"
               >
-                Join the library
-              </Link>
-              <Link
-                to={ROUTES.LOGIN}
-                className="text-sm text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
-              >
-                Log in
-              </Link>
+                Good books deserve
+                <br />
+                <span className="text-[var(--primary)]">another chapter.</span>
+              </h1>
+              <p className="text-base sm:text-lg text-[var(--text-muted)] max-w-lg leading-relaxed">
+                Discover books on people's shelves near you. Share yours with readers
+                who'll love them.
+              </p>
             </div>
-          )}
+
+            {/* Search */}
+            <div className="w-full max-w-lg">
+              <SearchField
+                onSearch={handleSearch}
+                size="lg"
+                className="shadow-lamp"
+                aria-label="Search books on Treehouse"
+              />
+            </div>
+
+            {/* Stats — only shown when real data is available */}
+            {showStats && (
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-6 sm:gap-10 mt-2">
+                {stats.booksListed > 0 && (
+                  <StatPill value={formatStat(stats.booksListed)} label="books listed" />
+                )}
+                {stats.readers > 0 && (
+                  <StatPill value={formatStat(stats.readers)} label="readers" />
+                )}
+                {stats.clubs > 0 && (
+                  <StatPill value={formatStat(stats.clubs)} label="book clubs" />
+                )}
+              </div>
+            )}
+
+            {/* Guest CTA */}
+            {!user && (
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 mt-2">
+                <Link
+                  to={ROUTES.REGISTER}
+                  className="btn-primary h-10 px-6 rounded-md inline-flex items-center text-sm"
+                >
+                  Join the library
+                </Link>
+                <Link
+                  to={ROUTES.LOGIN}
+                  className="text-sm text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
+                >
+                  Log in
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {/* Right on desktop: Book-themed editorial illustration (stacks above text on mobile/tablet) */}
+          <div className="min-w-0 w-full order-1 lg:order-2">
+            <HeroLibraryIllustration />
+          </div>
         </div>
       </section>
 
